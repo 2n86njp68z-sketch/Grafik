@@ -318,6 +318,8 @@ a { color: var(--accent-text); }
   .calc-inputs input[type="date"] { min-width: 0; width: 100%; }
   .calc-inputs .arrow { display: none; }
   .seg button { padding: 5px 9px; }
+  /* 10 dönem dar ekrana sığsın */
+  .ranges button { padding: 5px 6px; font-size: 13px; flex: 1 1 auto; }
 }
 
 /* Gömülü mod: GENIUS uygulamasının içinde (kağıt / mürekkep / pirinç paleti, IBM Plex) */

@@ -37,7 +37,7 @@ saatte bir, hafta sonu günde bir otomatik güncellenir (sayfanın altında son 
   çalışır. Verisi bulunamayan sembol dışarıda kalır, ağırlığı diğerlerine dağıtılır. GENIUS portföy uygulaması
   "Portföyümü karşılaştır" ile bu linki açar.
 - Her getiri **kat** olarak da yazılır: +%878 → (9,78 kat)
-- **Dönemler**: 1G · 1H · 1A · 3A · 6A · 1Y · 5Y · 10Y · Tümü
+- **Dönemler**: 1G · 1H · 1A · 3A · 6A · 1Y · 3Y · 5Y · 10Y · Tümü
 - **Fiyat** veya **yüzde %** gösterimi; uzun dönemler için **logaritmik** ölçek
 - **TL / USD** dönüşümü: her gün, o günün USD/TRY kuruyla çevrilir
   (ör. bir BIST hissesinin dolar bazında gerçek getirisi)

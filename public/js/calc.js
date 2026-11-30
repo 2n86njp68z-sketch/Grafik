@@ -590,6 +590,7 @@ export const RANGES = {
   '3M': { label: '3A', months: 3 },
   '6M': { label: '6A', months: 6 },
   '1Y': { label: '1Y', months: 12 },
+  '3Y': { label: '3Y', months: 36 },
   '5Y': { label: '5Y', months: 60 },
   '10Y': { label: '10Y', months: 120 },
   MAX: { label: 'Tümü' },
