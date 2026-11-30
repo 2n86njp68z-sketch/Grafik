@@ -54,7 +54,9 @@ const CASH_SYM = 'CASH';
 // Gömülü mod (#…&embed=1): GENIUS uygulamasının içinde açılır; yan menü ve site düğmeleri gizlenir,
 // renkler ve yazı tipi uygulamanınkiler olur.
 const EMBED = /(?:^|[#&?])embed=1(?:&|$)/.test(location.hash + location.search);
-const CMP_COLORS = EMBED ? ['#C9553C', '#4F86C0', '#C99A3A', '#8FA35E'] : ['#2a78d6', '#e8730c', '#9b4dca', '#11a08c'];
+// GENIUS teması (#…&skin=genius): yalnız renkler ve yazı tipi uygulamanınki olur; liste ve arama durur.
+const SKIN = EMBED || /(?:^|[#&?])skin=genius(?:&|$)/.test(location.hash + location.search);
+const CMP_COLORS = SKIN ? ['#C9553C', '#4F86C0', '#C99A3A', '#8FA35E'] : ['#2a78d6', '#e8730c', '#9b4dca', '#11a08c'];
 let chart = null;
 let loadToken = 0;
 let renderToken = 0;
@@ -1003,9 +1005,10 @@ function closeDrawer() {
 // ---------------------------------------------------------------------------
 
 function applyStoredTheme() {
-  if (EMBED) {
+  if (SKIN) {
     // Uygulamanın gece/gündüz ayarını izler; GENIUS yazı tipleri
-    document.documentElement.classList.add('embed');
+    document.documentElement.classList.add('genius');
+    if (EMBED) document.documentElement.classList.add('embed');
     const link = document.createElement('link');
     link.rel = 'stylesheet';
     link.href = 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@500&display=swap';
@@ -1387,6 +1390,7 @@ function writeHash() {
   if (state.range !== 'CUSTOM') p.set('r', state.range);
   if (state.compare.length) p.set('c', state.compare.join(','));
   if (EMBED) p.set('embed', '1');
+  else if (SKIN) p.set('skin', 'genius');
   const h = '#' + p.toString();
   if (location.hash !== h) history.replaceState(null, '', h);
 }
