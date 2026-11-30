@@ -142,8 +142,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function buildFunds(write) {
   if (process.env.SKIP_TEFAS) return [];
   const budget = Number(process.env.TEFAS_BUDGET) || 100; // tür başına en fazla istek
-  const wait = Number(process.env.TEFAS_WAIT_MS) || 300;
-  const deadline = Date.now() + (Number(process.env.TEFAS_BUDGET_SEC) || 10 * 60) * 1000;
+  const wait = Number(process.env.TEFAS_WAIT_MS) || 800;
+  const deadline = Date.now() + (Number(process.env.TEFAS_BUDGET_SEC) || 12 * 60) * 1000;
   const prevDir = process.env.PREV_DIR;
   const readPrev = (rel) => {
     if (!prevDir) return null;
@@ -155,33 +155,40 @@ async function buildFunds(write) {
   const todayKey = dateKey(Date.now() / 1000, 'Europe/Istanbul');
   const oldBefore = Date.parse(`${todayKey}T00:00:00Z`) - 4 * 86400000;
   const rowsByCode = new Map();
-  for (const type of TEFAS_TYPES) {
+  // İki tür dönüşümlü sorulur (biri süreyi tüketip öbürü boş kalmasın); TEFAS yavaşladıkça beklenir
+  const plans = TEFAS_TYPES.map((type) => {
     const done = new Set(state[type] || []);
-    const days = planTefasDays(done, todayKey, budget);
-    let ok = 0, fail = 0;
-    for (const day of days) {
-      if (Date.now() > deadline) break;
+    return { type, done, days: planTefasDays(done, todayKey, budget), ok: 0, fail: 0, streak: 0, stopped: false };
+  });
+  for (let i = 0; i < budget; i++) {
+    for (const pl of plans) {
+      const day = pl.days[i];
+      if (!day || pl.stopped || Date.now() > deadline) continue;
       let rows = null;
-      for (let a = 0; a < 3 && rows == null; a++) {
-        try { rows = await fetchTefasDay(type, day); } catch { await sleep(wait * (a + 2) * 4); }
+      for (let a = 0; a < 2 && rows == null; a++) {
+        try { rows = await fetchTefasDay(pl.type, day, { timeout: 20000 }); } catch { await sleep(wait * 8 * (a + 1)); }
       }
       if (rows == null) {
-        if (++fail >= 8 && ok === 0) break; // erişilemiyor: bu turda vazgeç
+        pl.fail++;
+        if (++pl.streak >= 6) pl.stopped = true; // art arda hata: bu turda bu tür için vazgeç
         continue;
       }
-      ok++;
+      pl.ok++;
+      pl.streak = 0;
       // Boş gün (tatil) eskiyse bir daha sorulmaz; yakın günler fiyat gelene kadar yeniden sorulur
-      if (rows.length || Date.parse(`${day}T00:00:00Z`) < oldBefore) done.add(day);
+      if (rows.length || Date.parse(`${day}T00:00:00Z`) < oldBefore) pl.done.add(day);
       for (const r of rows) {
         if (!rowsByCode.has(r.code)) rowsByCode.set(r.code, []);
         rowsByCode.get(r.code).push(r);
         if (r.name) names[r.code] = r.name;
-        types[r.code] = type;
+        types[r.code] = pl.type;
       }
       await sleep(wait);
     }
-    state[type] = [...done].sort();
-    console.log(`TEFAS ${type}: ${ok}/${days.length} gün alındı, ${fail} hata; kayıtlı ${done.size} gün`);
+  }
+  for (const pl of plans) {
+    state[pl.type] = [...pl.done].sort();
+    console.log(`TEFAS ${pl.type}: ${pl.ok}/${pl.days.length} gün alındı, ${pl.fail} hata; kayıtlı ${pl.done.size} gün`);
   }
   const items = [];
   for (const code of new Set([...Object.keys(types), ...rowsByCode.keys()])) {
@@ -292,6 +299,11 @@ async function main() {
     }
   };
 
+  // Fonlar (TEFAS) hisse verisiyle aynı anda çekilir; yazma en sonda
+  const fundsJob = buildFunds(write).catch((e) => {
+    console.warn(`TEFAS atlandı: ${e.message}`);
+    return [];
+  });
   console.log(`${symbols.length} sembol işleniyor (eşzamanlı ${CONCURRENCY})…`);
   let done = 0;
   await pool(symbols, CONCURRENCY, async (sym) => {
@@ -301,9 +313,8 @@ async function main() {
   const fx = [...extraFx].filter((s) => !symbols.includes(s));
   if (fx.length) await pool(fx, CONCURRENCY, doSymbol);
 
-  // Fonlar (TEFAS) ve kataloğa eklenmeleri
-  let fundItems = [];
-  try { fundItems = await buildFunds(write); } catch (e) { console.warn(`TEFAS atlandı: ${e.message}`); }
+  // Fonların kataloğa eklenmesi
+  const fundItems = await fundsJob;
   if (fundItems.length) {
     write('catalog.json', { ...catalog, groups: [...catalog.groups, ...FUND_GROUPS], items: [...catalog.items, ...fundItems] });
   }
