@@ -116,6 +116,7 @@ export function normalizeText(s) {
 export function displaySymbol(s) {
   if (!s) return '';
   if (s === 'PORTFOY') return 'Portföyüm';
+  if (s.endsWith('.TEFAS')) return s.slice(0, -6);
   if (s.endsWith('.IS')) return s.slice(0, -3);
   if (s === 'GRAMALTIN') return 'GRAM';
   if (s === 'GRAMGUMUS') return 'GRAM-AG';

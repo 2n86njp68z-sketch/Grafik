@@ -17,9 +17,9 @@ const store = {
 };
 
 const DEFAULT_SYMBOL = 'XU100.IS';
-const TYPE_LABEL = { basket: 'Portföy', stock: 'Hisse', index: 'Endeks', etf: 'ETF', commodity: 'Emtia', fx: 'Döviz', crypto: 'Kripto' };
+const TYPE_LABEL = { basket: 'Portföy', fund: 'Fon', stock: 'Hisse', index: 'Endeks', etf: 'ETF', commodity: 'Emtia', fx: 'Döviz', crypto: 'Kripto' };
 const QT_TYPE = { EQUITY: 'stock', ETF: 'etf', INDEX: 'index', FUTURE: 'commodity', CURRENCY: 'fx', CRYPTOCURRENCY: 'crypto', MUTUALFUND: 'etf' };
-const EXCHANGE_LABEL = { Istanbul: 'Borsa İstanbul', IST: 'Borsa İstanbul', CCY: 'Döviz', CCC: 'Kripto' };
+const EXCHANGE_LABEL = { Istanbul: 'Borsa İstanbul', IST: 'Borsa İstanbul', CCY: 'Döviz', CCC: 'Kripto', TEFAS: 'TEFAS' };
 
 const state = {
   catalog: { groups: [], items: [] },
@@ -695,6 +695,10 @@ function renderNotes(view, cur, truncated, earliest) {
     }
   }
   if (it.note) add(`ℹ️ ${it.note}.`);
+  if (D.daily.exchange === 'TEFAS') {
+    add('ℹ️ Fon fiyatları TEFAS\'tan; fon getirisini (faiz, temettü) zaten içerir, grafik toplam getiridir.');
+    add(`ℹ️ Fon geçmişi ${F.fmtDateKeyNumeric(D.daily.k[0])} tarihinden itibaren (son 5 yıl birkaç güncellemede tamamlanır).`);
+  }
   if (it.tr) {
     const tr = state.bySym.get(it.tr);
     const btn = document.createElement('button');

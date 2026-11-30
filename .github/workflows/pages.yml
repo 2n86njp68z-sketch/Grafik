@@ -47,7 +47,17 @@ jobs:
           node-version: 22
       - name: Testler
         run: node --test
+      - name: Önceki fon verisini al
+        # TEFAS fon geçmişi turlar boyunca birikir: önceki yayındaki fon dosyaları ve alınan günler
+        continue-on-error: true
+        run: |
+          mkdir -p prev
+          git fetch -q --depth=1 origin gh-pages
+          git archive FETCH_HEAD data | tar -x -C prev --wildcards 'data/tefas-days.json' 'data/d/*.TEFAS.json' 'data/r/*.TEFAS.json' || true
+          ls prev/data/r 2>/dev/null | wc -l
       - name: Verileri çek ve siteyi oluştur
+        env:
+          PREV_DIR: prev
         run: node scripts/build-static.mjs site
       - name: gh-pages branch'ine yaz
         env:

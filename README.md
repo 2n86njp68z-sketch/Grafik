@@ -23,6 +23,8 @@ saatte bir, hafta sonu günde bir otomatik güncellenir (sayfanın altında son 
     `npm run catalog -- --etf` ile yenilenir)
   - **Emtia**: Altın, **Gram Altın**, Gümüş, Gram Gümüş, Platin, Paladyum, Bakır, Petrol (WTI/Brent), Doğal Gaz
   - **Döviz & Kripto**: USD/TRY, EUR/TRY, GBP/TRY, EUR/USD, Dolar Endeksi, Bitcoin, Ethereum
+  - **TEFAS ve BES fonları**: ~2.400 yatırım ve emeklilik fonu, fiyatları doğrudan TEFAS'tan (fon fiyatı getiriyi
+    zaten içerir). Son 5 yılın geçmişi saatlik güncellemelerde birkaç turda tamamlanır (önce haftada bir gün, sonra her gün).
   - Bilgisayarda çalışan sürümde listede olmayan her şey arama kutusundan bulunur (Yahoo Finance'teki tüm semboller)
 - **Karşılaştırma**: **＋ Karşılaştır** ile açık grafiğe 3 enstrümana kadar ekleyin (ör. THYAO + ASELS + VOO).
   Hepsi aynı başlangıç gününden, aynı para biriminde (TL/USD) ve temettü dahil yüzde değişim olarak
@@ -156,6 +158,7 @@ bir saat bekler, siteyi güncelletir ve kendini yeniden başlatır.
 server.js                 Yerel web sunucusu (bağımlılıksız Node.js)
 lib/yahoo.js              Yahoo Finance istemcisi + önbellek
 lib/isyatirim.js          İş Yatırım: BIST resmi temettü / sermaye artırımı kayıtları
+lib/tefas.js              TEFAS: yatırım ve BES fonlarının günlük fiyatları
 public/index.html         Arayüz
 public/style.css          Açık / koyu tema
 public/js/app.js          Uygulama mantığı (liste, dönemler, ölçüm, notlar)

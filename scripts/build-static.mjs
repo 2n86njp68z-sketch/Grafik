@@ -12,7 +12,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getDailyRaw, getIntraday } from '../lib/yahoo.js';
 import { fetchCorporateActions, fetchDayReturns, fetchRawCloses, isyCode, packCA, unpackCA } from '../lib/isyatirim.js';
-import { dateKey, lastIndexAtOrBefore, processDaily, staticFileName } from '../public/js/calc.js';
+import { dateKey, lastIndexAtOrBefore, processDaily, staticFileName, unpackDaily } from '../public/js/calc.js';
+import { TEFAS_TYPES, fetchTefasDay, fundSymbol, mergeFundSeries, planTefasDays } from '../lib/tefas.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.resolve(process.argv[2] || path.join(ROOT, 'site'));
@@ -128,6 +129,84 @@ async function refreshIsy(cache, symbols) {
   console.log(`İş Yatırım: ${ok} hisse yenilendi, ${fail} hata; kayıtlı ${have}/${symbols.length} (eskimiş ${stale.length})`);
 }
 
+// --- TEFAS ve BES fonları ---
+// Her turda son günler ve geçmiş 5 yıldan sınırlı sayıda gün TEFAS'tan alınır (bir istekte o günün bütün
+// fonları). Önceki fon dosyaları ve hangi günlerin alındığı (data/tefas-days.json) önceki yayından okunur
+// (iş akışı bunları PREV_DIR klasörüne çıkarır); geçmiş böylece birkaç turda tamamlanır.
+const FUND_GROUPS = [
+  { id: 'tefas', name: 'TEFAS Yatırım Fonları', short: 'TEFAS' },
+  { id: 'bes', name: 'BES Emeklilik Fonları', short: 'BES' },
+];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function buildFunds(write) {
+  if (process.env.SKIP_TEFAS) return [];
+  const budget = Number(process.env.TEFAS_BUDGET) || 100; // tür başına en fazla istek
+  const wait = Number(process.env.TEFAS_WAIT_MS) || 300;
+  const deadline = Date.now() + (Number(process.env.TEFAS_BUDGET_SEC) || 10 * 60) * 1000;
+  const prevDir = process.env.PREV_DIR;
+  const readPrev = (rel) => {
+    if (!prevDir) return null;
+    try { return JSON.parse(fs.readFileSync(path.join(prevDir, 'data', rel), 'utf8')); } catch { return null; }
+  };
+  const state = readPrev('tefas-days.json') || { v: 1, names: {}, types: {} };
+  const names = { ...(state.names || {}) };
+  const types = { ...(state.types || {}) };
+  const todayKey = dateKey(Date.now() / 1000, 'Europe/Istanbul');
+  const oldBefore = Date.parse(`${todayKey}T00:00:00Z`) - 4 * 86400000;
+  const rowsByCode = new Map();
+  for (const type of TEFAS_TYPES) {
+    const done = new Set(state[type] || []);
+    const days = planTefasDays(done, todayKey, budget);
+    let ok = 0, fail = 0;
+    for (const day of days) {
+      if (Date.now() > deadline) break;
+      let rows = null;
+      for (let a = 0; a < 3 && rows == null; a++) {
+        try { rows = await fetchTefasDay(type, day); } catch { await sleep(wait * (a + 2) * 4); }
+      }
+      if (rows == null) {
+        if (++fail >= 8 && ok === 0) break; // erişilemiyor: bu turda vazgeç
+        continue;
+      }
+      ok++;
+      // Boş gün (tatil) eskiyse bir daha sorulmaz; yakın günler fiyat gelene kadar yeniden sorulur
+      if (rows.length || Date.parse(`${day}T00:00:00Z`) < oldBefore) done.add(day);
+      for (const r of rows) {
+        if (!rowsByCode.has(r.code)) rowsByCode.set(r.code, []);
+        rowsByCode.get(r.code).push(r);
+        if (r.name) names[r.code] = r.name;
+        types[r.code] = type;
+      }
+      await sleep(wait);
+    }
+    state[type] = [...done].sort();
+    console.log(`TEFAS ${type}: ${ok}/${days.length} gün alındı, ${fail} hata; kayıtlı ${done.size} gün`);
+  }
+  const items = [];
+  for (const code of new Set([...Object.keys(types), ...rowsByCode.keys()])) {
+    const sym = fundSymbol(code);
+    const f = staticFileName(sym);
+    const rec = readPrev(`r/${f}.json`);
+    const prev = rec ? unpackDaily(readPrev(`d/${f}.json`), rec) : null;
+    const merged = mergeFundSeries(prev, rowsByCode.get(code) || []);
+    if (!merged.k.length) continue;
+    const name = names[code] || prev?.name || code;
+    const { hist, rec: r } = packDaily({
+      symbol: sym, name, currency: 'TRY', type: 'MUTUALFUND', exchange: 'TEFAS', tz: 'Europe/Istanbul',
+      k: merged.k, c: merged.c, fe: [], divs: [], splits: [], fixes: [], src: 'tefas', price: merged.c[merged.c.length - 1],
+    });
+    write(`d/${f}.json`, hist);
+    write(`r/${f}.json`, r);
+    write(`i/${f}.json`, { '5d': null, '1d': null });
+    if (merged.k.length >= 2) items.push({ s: sym, n: name, t: 'fund', cur: 'TRY', g: [types[code] === 'EMK' ? 'bes' : 'tefas'] });
+  }
+  write('tefas-days.json', { ...state, names, types });
+  items.sort((a, b) => a.n.localeCompare(b.n, 'tr'));
+  console.log(`TEFAS: ${items.length} fon yazıldı`);
+  return items;
+}
+
 async function pool(items, n, fn) {
   let i = 0;
   await Promise.all(Array.from({ length: n }, async () => {
@@ -221,6 +300,13 @@ async function main() {
   });
   const fx = [...extraFx].filter((s) => !symbols.includes(s));
   if (fx.length) await pool(fx, CONCURRENCY, doSymbol);
+
+  // Fonlar (TEFAS) ve kataloğa eklenmeleri
+  let fundItems = [];
+  try { fundItems = await buildFunds(write); } catch (e) { console.warn(`TEFAS atlandı: ${e.message}`); }
+  if (fundItems.length) {
+    write('catalog.json', { ...catalog, groups: [...catalog.groups, ...FUND_GROUPS], items: [...catalog.items, ...fundItems] });
+  }
 
   // Ön yüzü statik moda al
   const builtAt = new Date().toISOString();
