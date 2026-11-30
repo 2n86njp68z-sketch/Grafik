@@ -319,3 +319,52 @@ a { color: var(--accent-text); }
   .calc-inputs .arrow { display: none; }
   .seg button { padding: 5px 9px; }
 }
+
+/* Gömülü mod: GENIUS uygulamasının içinde (kağıt / mürekkep / pirinç paleti, IBM Plex) */
+:root.embed {
+  color-scheme: light;
+  --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --page: #f4f1ea;
+  --surface: #ffffff;
+  --surface-2: #ece7dd;
+  --text: #1c1a17;
+  --text-2: #6b655b;
+  --text-muted: #a19a8e;
+  --grid: #e3ddd1;
+  --axis: #c9c2b5;
+  --border: rgba(28, 26, 23, 0.1);
+  --hover: rgba(28, 26, 23, 0.05);
+  --up: #1f6a45;
+  --up-text: #1f6a45;
+  --down: #b0302a;
+  --down-text: #b0302a;
+  --accent: #a8671e;
+  --accent-text: #8c5517;
+  --accent-wash: rgba(168, 103, 30, 0.12);
+  --radius: 8px;
+}
+@media (prefers-color-scheme: dark) {
+  :root.embed {
+    color-scheme: dark;
+    --page: #141311;
+    --surface: #1d1c19;
+    --surface-2: #282621;
+    --text: #eee9df;
+    --text-2: #a39c8f;
+    --text-muted: #6e685e;
+    --grid: #302d28;
+    --axis: #4a463f;
+    --border: rgba(238, 233, 223, 0.1);
+    --hover: rgba(238, 233, 223, 0.06);
+    --up: #6cc193;
+    --up-text: #6cc193;
+    --down: #ee8274;
+    --down-text: #ee8274;
+    --accent: #d9a25b;
+    --accent-text: #e0b06e;
+    --accent-wash: rgba(217, 162, 91, 0.16);
+  }
+}
+.embed .sidebar, .embed .scrim, .embed #menuBtn, .embed #themeBtn, .embed #phoneBtn, .embed #favBtn, .embed .credits { display: none !important; }
+.embed .app { grid-template-columns: minmax(0, 1fr); }
+.embed h1, .embed .price { font-family: "IBM Plex Serif", Georgia, serif; font-weight: 500; }

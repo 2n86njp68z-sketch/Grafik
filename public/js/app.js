@@ -51,7 +51,10 @@ const MAX_COMPARE = 3;
 const BASKET_SYM = 'PORTFOY';
 const CASH_SYM = 'CASH';
 // Karşılaştırma renkleri: ilki ana enstrüman (açık/koyu temada okunur)
-const CMP_COLORS = ['#2a78d6', '#e8730c', '#9b4dca', '#11a08c'];
+// Gömülü mod (#…&embed=1): GENIUS uygulamasının içinde açılır; yan menü ve site düğmeleri gizlenir,
+// renkler ve yazı tipi uygulamanınkiler olur.
+const EMBED = /(?:^|[#&?])embed=1(?:&|$)/.test(location.hash + location.search);
+const CMP_COLORS = EMBED ? ['#C9553C', '#4F86C0', '#C99A3A', '#8FA35E'] : ['#2a78d6', '#e8730c', '#9b4dca', '#11a08c'];
 let chart = null;
 let loadToken = 0;
 let renderToken = 0;
@@ -1000,6 +1003,15 @@ function closeDrawer() {
 // ---------------------------------------------------------------------------
 
 function applyStoredTheme() {
+  if (EMBED) {
+    // Uygulamanın gece/gündüz ayarını izler; GENIUS yazı tipleri
+    document.documentElement.classList.add('embed');
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@500&display=swap';
+    document.head.append(link);
+    return;
+  }
   const t = store.get('theme', null);
   if (t) document.documentElement.dataset.theme = t;
 }
@@ -1374,6 +1386,7 @@ function writeHash() {
   } else p.set('s', sym);
   if (state.range !== 'CUSTOM') p.set('r', state.range);
   if (state.compare.length) p.set('c', state.compare.join(','));
+  if (EMBED) p.set('embed', '1');
   const h = '#' + p.toString();
   if (location.hash !== h) history.replaceState(null, '', h);
 }
