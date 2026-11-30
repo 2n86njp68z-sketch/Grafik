@@ -2,6 +2,7 @@ import {
   makeDailySeries, makeIntradaySeries, makeRateLookup, convertSeries, convertValue, conversionPlan,
   normalizeCurrency, RANGES, rangeStartKey, baseIndexForKey, endIndexForKey, sliceSeries,
   changeBetweenDates, changeBetweenIndices, daysBetween, annualized, lastIndexAtOrBefore, keyToSec,
+  buildBasket, parseBasket, serializeBasket,
 } from './calc.js';
 import * as F from './format.js';
 import { api } from './api.js';
@@ -16,7 +17,7 @@ const store = {
 };
 
 const DEFAULT_SYMBOL = 'XU100.IS';
-const TYPE_LABEL = { stock: 'Hisse', index: 'Endeks', etf: 'ETF', commodity: 'Emtia', fx: 'Döviz', crypto: 'Kripto' };
+const TYPE_LABEL = { basket: 'Portföy', stock: 'Hisse', index: 'Endeks', etf: 'ETF', commodity: 'Emtia', fx: 'Döviz', crypto: 'Kripto' };
 const QT_TYPE = { EQUITY: 'stock', ETF: 'etf', INDEX: 'index', FUTURE: 'commodity', CURRENCY: 'fx', CRYPTOCURRENCY: 'crypto', MUTUALFUND: 'etf' };
 const EXCHANGE_LABEL = { Istanbul: 'Borsa İstanbul', IST: 'Borsa İstanbul', CCY: 'Döviz', CCC: 'Kripto' };
 
@@ -40,11 +41,15 @@ const state = {
   yahooResults: [],
   view: null,
   compare: [],        // karşılaştırılan semboller (en fazla MAX_COMPARE)
+  basket: null,       // linkten gelen portföy sepeti: { parts: [{ s, w }], name }
 };
 
 let D = null;          // seçili enstrümanın verisi
 const CMP = new Map(); // karşılaştırılan enstrümanların verisi (sembol → veri | { error })
 const MAX_COMPARE = 3;
+// Portföy sepetinin sanal sembolü ve nakit parçası
+const BASKET_SYM = 'PORTFOY';
+const CASH_SYM = 'CASH';
 // Karşılaştırma renkleri: ilki ana enstrüman (açık/koyu temada okunur)
 const CMP_COLORS = ['#2a78d6', '#e8730c', '#9b4dca', '#11a08c'];
 let chart = null;
@@ -63,7 +68,7 @@ async function loadSymbol(sym, given) {
   state.picking = 0;
   state.pickX0 = null;
   if (state.range === 'CUSTOM') state.range = state.lastRange;
-  store.set('last', sym);
+  if (sym !== BASKET_SYM) store.set('last', sym);
   writeHash();
   markActiveRow();
   renderHeaderPlaceholder(item);
@@ -89,6 +94,7 @@ async function loadSymbol(sym, given) {
 
 /** Bir enstrümanın günlük verisini ve kur çevirisi için gereken kurları yükler. */
 async function loadData(sym, item) {
+  if (sym === BASKET_SYM) return loadBasketData(state.basket);
   const baseSym = item.base || sym;
   const daily = await api.daily(baseSym);
   const norm = normalizeCurrency(daily.currency);
@@ -112,6 +118,55 @@ async function loadData(sym, item) {
     memo: new Map(),
     loadedAt: Date.now(),
   };
+}
+
+/**
+ * Portföy sepeti: her parçanın temettü dahil TL serisi, bugünkü ağırlıklarıyla her gün yeniden dengelenmiş tek
+ * bir seri olur. Sonuç sıradan bir TL enstrümanı gibi davranır (dönemler, TL/USD, karşılaştırma).
+ * Verisi alınamayan parçalar dışarıda kalır; ağırlıklar kalanlara oranla dağıtılır.
+ */
+async function loadBasketData(basket) {
+  if (!basket) throw new Error('Portföy bilgisi yok.');
+  const real = basket.parts.filter((p) => p.s !== CASH_SYM);
+  const res = await Promise.allSettled(real.map((p) => loadData(p.s, state.bySym.get(p.s) || { s: p.s, n: p.s, g: [] })));
+  const parts = [];
+  const used = [];
+  const missing = [];
+  real.forEach((p, i) => {
+    const r = res[i];
+    const d = r.status === 'fulfilled' ? r.value : null;
+    const series = d ? fullSeries('TRY', hasDivs(d), d) : null;
+    if (!series || !series.v.length) { missing.push(p.s); return; }
+    parts.push({ k: series.k, v: series.v, w: p.w });
+    used.push({ s: p.s, w: p.w, n: d.item.n });
+  });
+  const cash = basket.parts.find((p) => p.s === CASH_SYM);
+  if (cash) {
+    parts.push({ w: cash.w });
+    used.push({ s: CASH_SYM, w: cash.w, n: 'Nakit (TL)' });
+  }
+  if (!parts.some((p) => p.v)) throw new Error('Portföydeki varlıkların verisi alınamadı.');
+  // Notta gösterilen ağırlıklar: verisi olanlar arasında yeniden ölçeklenmiş hali
+  const usedTotal = used.reduce((t, u) => t + u.w, 0);
+  for (const u of used) u.w /= usedTotal;
+  const b = buildBasket(parts);
+  let usd = null;
+  try { usd = makeDailySeries(await api.daily('TRY=X'), false); } catch { /* yalnız TL */ }
+  const daily = {
+    name: basket.name, currency: 'TRY', type: 'BASKET', exchange: '', tz: 'Europe/Istanbul',
+    k: b.k, t: [], c: b.v, a: b.v, divs: [], fe: [], splits: [], fixes: [], price: b.v[b.v.length - 1],
+  };
+  return {
+    sym: BASKET_SYM,
+    item: { s: BASKET_SYM, n: basket.name, t: 'basket', g: [] },
+    daily, native: 'TRY', scale: 1, fxDaily: usd ? { 'TRY=X': usd } : {},
+    fxIntra: {}, intra: {}, memo: new Map(), loadedAt: Date.now(),
+    basket: { used: used.sort((a, z) => z.w - a.w), missing },
+  };
+}
+
+function basketItem() {
+  return { s: BASKET_SYM, n: state.basket?.name || 'Portföyüm', t: 'basket', g: [] };
 }
 
 function hasDivs(d = D) {
@@ -177,6 +232,7 @@ function intradayBase(cur, adj, range, d = D) {
 
 async function ensureIntraday(range, d = D) {
   if (d.intra[range]) return;
+  if (d.basket) throw new Error('Portföy için gün içi veri yok');
   const baseSym = d.item.base || d.sym;
   const fxSyms = Object.keys(d.fxDaily);
   const [main, ...fx] = await Promise.allSettled([
@@ -499,7 +555,9 @@ function renderHeader() {
   $('symName').textContent = it.n;
   const ex = EXCHANGE_LABEL[D.daily.exchange] || D.daily.exchange || '';
   const curNote = D.native === 'TRY' ? 'TL' : D.native;
-  $('symSub').textContent = [F.displaySymbol(it.s), ex, TYPE_LABEL[it.t] || '', curNote].filter(Boolean).join(' · ');
+  $('symSub').textContent = D.basket
+    ? `${D.basket.used.length} varlık · bugünkü ağırlıklarla · temettü dahil`
+    : [F.displaySymbol(it.s), ex, TYPE_LABEL[it.t] || '', curNote].filter(Boolean).join(' · ');
   const cur = effectiveCur();
   const full = fullSeries(cur, false);
   if (full && full.v.length) {
@@ -628,6 +686,14 @@ function renderNotes(view, cur, truncated, earliest) {
   if (!D) return;
   const add = (...nodes) => { const p = document.createElement('p'); p.append(...nodes); el.append(p); };
   const it = D.item;
+  if (D.basket) {
+    const pct = (w) => `%${F.fmtNumber(w * 100, w * 100 < 10 ? 1 : 0)}`;
+    add(`📊 ${D.basket.used.map((u) => `${u.s === CASH_SYM ? 'Nakit' : F.displaySymbol(u.s)} ${pct(u.w)}`).join(' · ')}`);
+    add('ℹ️ Portföy bugünkü ağırlıklarıyla, geçmişte her gün bu oranlara göre yeniden dengelenmiş gibi hesaplanır; hisse ve ETF\'lerde temettüler dahil (toplam getiri). Nakit TL olarak sabit kalır.');
+    if (D.basket.missing.length) {
+      add(`⚠️ Verisi bulunamayanlar dışarıda bırakıldı, ağırlıkları diğerlerine dağıtıldı: ${D.basket.missing.map(F.displaySymbol).join(', ')}.`);
+    }
+  }
   if (it.note) add(`ℹ️ ${it.note}.`);
   if (it.tr) {
     const tr = state.bySym.get(it.tr);
@@ -913,7 +979,10 @@ function bindControls() {
     const h = readHash();
     if (h.r && h.r !== state.range && RANGES[h.r]) { state.range = h.r; state.measure = { kind: 'period' }; }
     if (h.c.join(',') !== state.compare.join(',')) { state.compare = h.c; renderCompareBar(); loadCompares(); }
-    if (h.s && h.s !== D?.sym && h.s !== state.item?.s) loadSymbol(h.s);
+    if (h.basket && serializeBasket(h.basket.parts) !== (state.basket ? serializeBasket(state.basket.parts) : '')) {
+      state.basket = h.basket;
+      loadSymbol(BASKET_SYM, basketItem());
+    } else if (h.s && h.s !== D?.sym && h.s !== state.item?.s) loadSymbol(h.s);
     else render();
   });
 }
@@ -1142,6 +1211,7 @@ function isFav(sym) {
 function renderFav() {
   const b = $('favBtn');
   const on = !!state.item && isFav(state.item.s);
+  b.hidden = state.item?.s === BASKET_SYM; // sanal portföy favorilere eklenmez
   b.textContent = on ? '★' : '☆';
   b.setAttribute('aria-pressed', String(on));
   b.setAttribute('aria-label', on ? 'Favorilerden çıkar' : 'Favorilere ekle');
@@ -1217,7 +1287,10 @@ function renderCompareBar() {
     }
     return c;
   };
-  if (state.item) bar.append(chip(state.item.s, CMP_COLORS[0], D?.item?.n || state.item.n, '', false));
+  if (state.item) {
+    const name = state.item.s === BASKET_SYM ? 'bugünkü ağırlıklarla' : D?.item?.n || state.item.n;
+    bar.append(chip(state.item.s, CMP_COLORS[0], name, '', false));
+  }
   state.compare.forEach((sym, i) => {
     const d = CMP.get(sym);
     const status = !d || d.loading ? 'yükleniyor…' : d.error ? 'veri alınamadı' : '';
@@ -1282,14 +1355,19 @@ function bindCompare() {
 function readHash() {
   const p = new URLSearchParams(location.hash.replace(/^#/, ''));
   const c = (p.get('c') || '').split(',').filter(Boolean).slice(0, MAX_COMPARE);
-  return { s: p.get('s'), r: p.get('r'), c };
+  const parts = parseBasket(p.get('p'));
+  const basket = parts ? { parts, name: (p.get('pn') || 'Portföyüm').slice(0, 40) } : null;
+  return { s: p.get('s'), r: p.get('r'), c, basket };
 }
 
 function writeHash() {
   const sym = state.item?.s;
   if (!sym) return;
   const p = new URLSearchParams();
-  p.set('s', sym);
+  if (sym === BASKET_SYM && state.basket) {
+    p.set('p', serializeBasket(state.basket.parts));
+    if (state.basket.name !== 'Portföyüm') p.set('pn', state.basket.name);
+  } else p.set('s', sym);
   if (state.range !== 'CUSTOM') p.set('r', state.range);
   if (state.compare.length) p.set('c', state.compare.join(','));
   const h = '#' + p.toString();
@@ -1305,7 +1383,7 @@ async function refresh() {
   const d = D;
   const intraRange = RANGES[state.range]?.intraday;
   try {
-    if (Date.now() - d.loadedAt > 5 * 60e3) {
+    if (!d.basket && Date.now() - d.loadedAt > 5 * 60e3) {
       const daily = await api.daily(d.item.base || d.sym);
       if (d !== D) return;
       d.daily = daily;
@@ -1435,7 +1513,10 @@ async function init() {
   state.lastRange = state.range;
   state.compare = h.c;
   syncControls();
-  loadSymbol(h.s || store.get('last', DEFAULT_SYMBOL));
+  if (h.basket) {
+    state.basket = h.basket;
+    loadSymbol(BASKET_SYM, basketItem());
+  } else loadSymbol(h.s || store.get('last', DEFAULT_SYMBOL));
   loadCompares();
   setInterval(refresh, 60e3);
 }

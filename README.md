@@ -28,6 +28,12 @@ saatte bir, hafta sonu günde bir otomatik güncellenir (sayfanın altında son 
   Hepsi aynı başlangıç gününden, aynı para biriminde (TL/USD) ve temettü dahil yüzde değişim olarak
   aynı grafikte çizilir; tarih aralığı kutusunda getiriler büyükten küçüğe sıralanır. Karşılaştırma
   linke de yazılır, paylaşılabilir.
+- **Portföy (sepet)**: linkle bir portföy verilirse (`#p=THYAO.IS:30,VOO:50,CASH:20&r=5Y`, ağırlıklar yüzde)
+  tek bir **“Portföyüm”** çizgisi olarak çizilir: bugünkü ağırlıklar geçmişte her gün korunmuş (günlük yeniden
+  dengelenmiş) gibi, hisse ve ETF'lerde temettüler dahil. `CASH` TL nakittir (getirisi 0). Sepet diğer
+  enstrümanlarla **＋ Karşılaştır** ile karşılaştırılabilir (ör. `&c=^SP500TR,GRAMALTIN`); TL/USD ve tüm dönemler
+  çalışır. Verisi bulunamayan sembol dışarıda kalır, ağırlığı diğerlerine dağıtılır. GENIUS portföy uygulaması
+  "Portföyümü karşılaştır" ile bu linki açar.
 - Her getiri **kat** olarak da yazılır: +%878 → (9,78 kat)
 - **Dönemler**: 1G · 1H · 1A · 3A · 6A · 1Y · 5Y · 10Y · Tümü
 - **Fiyat** veya **yüzde %** gösterimi; uzun dönemler için **logaritmik** ölçek

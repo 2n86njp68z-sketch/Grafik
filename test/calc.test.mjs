@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildBasket, parseBasket, serializeBasket,
   dateKey, tzOffsetSec, keyToSec, processDaily, processIntraday, makeDailySeries, makeIntradaySeries,
   makeRateLookup, convertSeries, conversionPlan, rangeStartKey, changeBetweenDates, baseIndexForKey,
   annualized, normalizeCurrency,
@@ -320,4 +321,45 @@ test('statik site: dosya adı ve sıkıştırılmış günlük veri', async () =
   });
   const cli = unpackDaily({ k0: null, dk: [], c: [] }, { k0: keys[0], dk: [0, 1, 1, 1], c: srv.c, fe: srv.fe });
   cli.a.forEach((v, i) => close(v, srv.a[i]));
+});
+
+test('sepet: ağırlıklar her gün korunur (günlük yeniden dengeleme), nakit sabit', () => {
+  // A her gün %10 artar, B sabit; %50/%50 → her gün %5
+  const k = ['2024-01-01', '2024-01-02', '2024-01-03'];
+  const b = buildBasket([
+    { k, v: [100, 110, 121], w: 0.5 },
+    { k, v: [50, 50, 50], w: 0.5 },
+  ]);
+  assert.deepEqual(b.k, k);
+  assert.ok(Math.abs(b.v[1] - 105) < 1e-9);
+  assert.ok(Math.abs(b.v[2] - 110.25) < 1e-9);
+  // Nakit (v yok) aynı sonucu verir
+  const c = buildBasket([{ k, v: [100, 110, 121], w: 0.5 }, { w: 0.5 }]);
+  assert.ok(Math.abs(c.v[2] - 110.25) < 1e-9);
+});
+
+test('sepet: kaydı olmayan gün getirisi 0; geç başlayanın ağırlığı başlayana kadar dağıtılır', () => {
+  const b = buildBasket([
+    { k: ['2024-01-01', '2024-01-02', '2024-01-03'], v: [100, 120, 120], w: 0.5 },
+    { k: ['2024-01-02', '2024-01-03'], v: [10, 11], w: 0.5 },
+  ]);
+  // 2. gün yalnız A var: +%20; 3. gün A +%0, B +%10 → +%5
+  assert.ok(Math.abs(b.v[1] - 120) < 1e-9);
+  assert.ok(Math.abs(b.v[2] - 126) < 1e-9);
+  // Takvim farkı: B'nin 3. gün kaydı yoksa o gün getirisi 0
+  const c = buildBasket([
+    { k: ['2024-01-01', '2024-01-03'], v: [100, 110], w: 0.5 },
+    { k: ['2024-01-01', '2024-01-02', '2024-01-03'], v: [100, 100, 100], w: 0.5 },
+  ]);
+  assert.deepEqual(c.k, ['2024-01-01', '2024-01-02', '2024-01-03']);
+  assert.ok(Math.abs(c.v[1] - 100) < 1e-9);
+  assert.ok(Math.abs(c.v[2] - 105) < 1e-9);
+});
+
+test('sepet linki: okunur, ağırlıklar normalleştirilir, yazılır', () => {
+  const p = parseBasket('THYAO.IS:30,^SP500TR:50,CASH:20,bozuk,X:0');
+  assert.deepEqual(p.map((x) => x.s), ['THYAO.IS', '^SP500TR', 'CASH']);
+  assert.ok(Math.abs(p[0].w - 0.3) < 1e-12);
+  assert.equal(serializeBasket(p), 'THYAO.IS:30,^SP500TR:50,CASH:20');
+  assert.equal(parseBasket(''), null);
 });

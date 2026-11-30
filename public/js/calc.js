@@ -511,6 +511,75 @@ export function normalizeCurrency(cur) {
 }
 
 // ---------------------------------------------------------------------------
+// Portföy sepeti
+// ---------------------------------------------------------------------------
+
+/**
+ * Sabit ağırlıklı, her gün yeniden dengelenen sepet (ör. "THYAO %30, VOO %50, nakit %20" ağırlıklarını
+ * geçmiş her gün korumuş bir portföy). parts: [{ k: gün anahtarları, v: aynı para biriminde değerler, w: ağırlık }];
+ * v verilmezse sabit değerli parça (nakit, getirisi 0).
+ *
+ * Takvim tüm parçaların günlerinin birleşimidir; bir parçanın o gün kaydı yoksa son değeri geçerlidir (o gün
+ * getirisi 0). Henüz başlamamış parçanın ağırlığı o gün başlamış olanlara oranla dağıtılır. Sonuç 100'den başlar.
+ * Her gün: seviye × Σ wᵢ·(bugünᵢ / dünᵢ) / Σ wᵢ.
+ */
+export function buildBasket(parts) {
+  const ps = parts.filter((p) => p.w > 0 && (!p.v || (p.k && p.k.length)));
+  const keySet = new Set();
+  for (const p of ps) if (p.v) for (const k of p.k) keySet.add(k);
+  const keys = [...keySet].sort();
+  const out = { k: [], v: [] };
+  if (!keys.length) return out;
+  const idx = ps.map(() => -1);
+  const prev = ps.map(() => null);
+  let level = 100;
+  for (const day of keys) {
+    let num = 0;
+    let wsum = 0;
+    ps.forEach((p, i) => {
+      if (!p.v) {
+        num += p.w;
+        wsum += p.w;
+        return;
+      }
+      while (idx[i] + 1 < p.k.length && p.k[idx[i] + 1] <= day) idx[i]++;
+      if (idx[i] < 0) return;
+      const cur = p.v[idx[i]];
+      if (prev[i] != null && prev[i] > 0) {
+        num += (p.w * cur) / prev[i];
+        wsum += p.w;
+      }
+      prev[i] = cur;
+    });
+    if (out.k.length && wsum > 0) level *= num / wsum;
+    out.k.push(day);
+    out.v.push(level);
+  }
+  return out;
+}
+
+/** Linkteki sepet: "THYAO.IS:30,VOO:50,CASH:20" → [{ s, w }] (ağırlıkların toplamı 1). Geçersizse null. */
+export function parseBasket(str) {
+  if (!str) return null;
+  const parts = [];
+  for (const raw of String(str).split(',')) {
+    const i = raw.lastIndexOf(':');
+    if (i <= 0) continue;
+    const s = raw.slice(0, i).trim();
+    const w = Number(raw.slice(i + 1));
+    if (s && Number.isFinite(w) && w > 0 && !parts.some((p) => p.s === s)) parts.push({ s, w });
+  }
+  const total = parts.reduce((a, p) => a + p.w, 0);
+  if (!parts.length || !(total > 0)) return null;
+  return parts.map((p) => ({ s: p.s, w: p.w / total }));
+}
+
+/** Sepeti linke yazar (yüzde, en çok 2 ondalık). */
+export function serializeBasket(parts) {
+  return parts.map((p) => `${p.s}:${Math.round(p.w * 10000) / 100}`).join(',');
+}
+
+// ---------------------------------------------------------------------------
 // Dönem / aralık hesapları
 // ---------------------------------------------------------------------------
 
