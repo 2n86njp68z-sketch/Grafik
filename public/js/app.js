@@ -277,10 +277,23 @@ function buildView(cur, adj) {
     wantFrom = rangeStartKey(state.range, full.k[i1]);
     i0 = baseIndexForKey(full.k, wantFrom);
   }
+  // Karşılaştırmada hepsi aynı günden başlasın: verisi en geç başlayan enstrümanın ilk günü
+  let cmpFrom = null;
+  for (const sym of state.compare) {
+    const d = CMP.get(sym);
+    if (!d || d.error || !d.daily) continue;
+    const src = fullSeries(cur, useAdj(d), d);
+    if (src && src.k.length && (!cmpFrom || src.k[0] > cmpFrom.key)) cmpFrom = { key: src.k[0], sym };
+  }
+  if (cmpFrom && cmpFrom.key > full.k[i0]) {
+    const j = full.k.findIndex((k) => k >= cmpFrom.key);
+    if (j > i0 && j < i1) i0 = j;
+    else cmpFrom = null;
+  } else cmpFrom = null;
   const s = sliceSeries(full, i0, i1);
   return {
     s, intraday: false, base: s.v[0], baseKey: s.k[0], baseIsPrevClose: false,
-    truncated: isTruncated(full, wantFrom),
+    truncated: !cmpFrom && isTruncated(full, wantFrom), cmpFrom,
   };
 }
 
@@ -715,6 +728,9 @@ function renderNotes(view, cur, truncated, earliest) {
     add('ℹ️ BIST endeksleri fiyat endeksidir (temettüler hariç).');
   }
   if (it.lockCur) add('ℹ️ Bu enstrüman zaten bir kur olduğu için yalnızca TL cinsinden gösterilir.');
+  if (view?.cmpFrom) {
+    add(`ℹ️ Karşılaştırma, verisi en geç başlayan ${F.displaySymbol(view.cmpFrom.sym)}'in ilk günü olan ${F.fmtDateKeyNumeric(view.cmpFrom.key)} tarihinden başlıyor; hepsi bu günden itibaren aynı noktadan ölçülür.`);
+  }
   {
     // Fiyat uzun süredir hiç değişmiyorsa (işlem durdurulmuş olabilir) uyar
     const c = D.daily.c;

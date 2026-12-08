@@ -131,6 +131,11 @@ export class PriceChart {
     this.chart.applyOptions({ timeScale: { timeVisible: this.intraday, secondsVisible: false } });
     this.chart.priceScale('right').applyOptions({ mode: view.log ? LWC.PriceScaleMode.Logarithmic : LWC.PriceScaleMode.Normal });
 
+    // Grafiğin başladığı gün değiştiyse (ör. karşılaştırma eklenince ortak başlangıç günü) eski yakınlaştırma
+    // yanlış yeri gösterir: o zaman tümüne sığdırılır
+    const first = view.points.length ? view.points[0].time : null;
+    if (first !== this.firstTime) keepRange = false;
+    this.firstTime = first;
     const r = keepRange ? this.chart.timeScale().getVisibleLogicalRange() : null;
     const range = r ? { from: r.from, to: r.to } : null;
     this.data = view.points;
