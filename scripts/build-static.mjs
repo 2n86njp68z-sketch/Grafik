@@ -7,6 +7,7 @@
 // Ön yüz bu dosyaları /api yerine okur (public/js/config.js -> STATIC = true).
 // GitHub Actions bu betiği gün içinde düzenli aralıklarla çalıştırır (.github/workflows/pages.yml).
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -221,10 +222,35 @@ async function pool(items, n, fn) {
   }));
 }
 
+/**
+ * Kod ve stil dosyalarının adreslerine içerik özetinden bir sürüm ekler (?v=...). Tarayıcılar (uygulama içi
+ * görünüm dahil) eski dosyayı önbellekten göstermesin: kod değişince adres de değişir, değişmeyince aynı kalır.
+ */
+function versionAssets(out) {
+  const jsDir = path.join(out, 'js');
+  const jsFiles = fs.readdirSync(jsDir).filter((f) => f.endsWith('.js') && f !== 'config.js').sort();
+  const h = crypto.createHash('sha1');
+  for (const f of [...jsFiles.map((f) => path.join(jsDir, f)), path.join(out, 'style.css'), path.join(out, 'vendor', 'qrcode.mjs')]) {
+    if (fs.existsSync(f)) h.update(fs.readFileSync(f));
+  }
+  const v = h.digest('hex').slice(0, 10);
+  for (const f of jsFiles) {
+    const file = path.join(jsDir, f);
+    const src = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(file, src.replace(/(from\s+'(?:\.\.?\/)[^'?]+\.m?js)'/g, `$1?v=${v}'`));
+  }
+  const index = path.join(out, 'index.html');
+  fs.writeFileSync(index, fs.readFileSync(index, 'utf8')
+    .replace('href="style.css"', `href="style.css?v=${v}"`)
+    .replace('src="js/app.js"', `src="js/app.js?v=${v}"`));
+  console.log(`Kod sürümü: ${v}`);
+}
+
 async function main() {
   const t0 = Date.now();
   fs.rmSync(OUT, { recursive: true, force: true });
   copyDir(path.join(ROOT, 'public'), OUT);
+  versionAssets(OUT);
   fs.mkdirSync(path.join(OUT, 'data', 'd'), { recursive: true });
   fs.mkdirSync(path.join(OUT, 'data', 'r'), { recursive: true });
   fs.mkdirSync(path.join(OUT, 'data', 'i'), { recursive: true });
