@@ -715,7 +715,7 @@ function renderNotes(view, cur, truncated, earliest) {
   if (it.note) add(`ℹ️ ${it.note}.`);
   if (D.daily.exchange === 'TEFAS') {
     add('ℹ️ Fon fiyatları TEFAS\'tan; fon getirisini (faiz, temettü) zaten içerir, grafik toplam getiridir.');
-    add(`ℹ️ Fon geçmişi ${F.fmtDateKeyNumeric(D.daily.k[0])} tarihinden itibaren (son 5 yıl birkaç güncellemede tamamlanır).`);
+    add(`ℹ️ Fon geçmişi ${F.fmtDateKeyNumeric(D.daily.k[0])} tarihinden itibaren: TEFAS fon fiyatlarını yalnız son 5 yıl için yayınlıyor. Kaydedilen günler silinmez, geçmiş zamanla uzar.`);
   }
   if (it.tr) {
     const tr = state.bySym.get(it.tr);
