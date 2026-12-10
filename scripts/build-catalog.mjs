@@ -262,7 +262,7 @@ async function refreshEtfsOnly() {
   // Eski ETF kayıtlarını çıkar (başka grupta da olanlarda yalnız ETF grubunu sil), yenileri büyükten küçüğe ekle
   const items = [];
   for (const it of catalog.items) {
-    if (!it.g.includes('etf')) { items.push(it); continue; }
+    if (!it.g.includes('etf') || it.rot) { items.push(it); continue; } // döner ETF'ler (add-us-etfs.mjs) kalır
     const g = it.g.filter((x) => x !== 'etf');
     if (g.length) items.push({ ...it, g });
   }
@@ -272,6 +272,7 @@ async function refreshEtfsOnly() {
     const m = valid.get(x.s);
     if (!m) continue;
     const ex = bySym.get(x.s);
+    if (ex?.rot) { delete ex.rot; continue; } // ilk sıralara girdi: artık her saat güncellenir
     if (ex) { ex.g.push('etf'); continue; }
     const it = { s: x.s, n: x.n || m.longName || m.shortName || x.s, t: 'etf', cur: m.currency || 'USD', g: ['etf'], ...(x.note ? { note: x.note } : {}) };
     items.push(it); bySym.set(it.s, it); added++;
@@ -342,6 +343,11 @@ async function main() {
       return o;
     }),
   };
+  // Önceki katalogdaki döner ETF'ler (add-us-etfs.mjs) korunur
+  try {
+    const have = new Set(catalog.items.map((it) => it.s));
+    for (const it of JSON.parse(fs.readFileSync(OUT, 'utf8')).items) if (it.rot && !have.has(it.s)) catalog.items.push(it);
+  } catch { /* ilk katalog */ }
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   fs.writeFileSync(OUT, JSON.stringify(catalog));
   const counts = Object.fromEntries(GROUPS.map((g) => [g.id, catalog.items.filter((i) => i.g.includes(g.id)).length]));

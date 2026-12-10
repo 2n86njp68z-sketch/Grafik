@@ -24,7 +24,7 @@ jobs:
     # Push'larda yalnızca varsayılan branch yayınlanır
     if: github.event_name != 'push' || github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Zamanlanmış güncellemeyi canlı tut
@@ -53,7 +53,8 @@ jobs:
         run: |
           mkdir -p prev
           git fetch -q --depth=1 origin gh-pages
-          git archive FETCH_HEAD data | tar -x -C prev --wildcards 'data/tefas-days.json' 'data/d/*.TEFAS.json' 'data/r/*.TEFAS.json' || true
+          # Sembol dosyaları da: sırası gelmeyen döner ETF'lerin dosyaları buradan kopyalanır (build-static.mjs)
+          git archive FETCH_HEAD data | tar -x -C prev --wildcards 'data/tefas-days.json' 'data/meta.json' 'data/d/*' 'data/r/*' 'data/i/*' || true
           ls prev/data/r 2>/dev/null | wc -l
       - name: Verileri çek ve siteyi oluştur
         env:

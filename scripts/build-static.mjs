@@ -21,6 +21,19 @@ const OUT = path.resolve(process.argv[2] || path.join(ROOT, 'site'));
 const CONCURRENCY = Number(process.env.CONCURRENCY) || 4;
 const LIMIT = Number(process.env.LIMIT) || Infinity; // test için: ilk N sembol
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null; // test için: yalnızca bu semboller
+// Katalogda "rot: 1" işaretli semboller (fon büyüklüğü ilk 1500'ün dışındaki ABD ETF'leri) her turda hepsi
+// birden değil, süre sınırı içinde sırayla güncellenir; bu turda sırası gelmeyenlerin dosyaları önceki
+// yayından (PREV_DIR) aynen kopyalanır. Hiç dosyası olmayan (yeni eklenen) semboller önce alınır.
+const ROT_SEC = Number(process.env.ROT_SEC) || 8 * 60; // döner semboller için süre
+const TOTAL_SEC = Number(process.env.TOTAL_SEC) || 20 * 60; // tüm derleme bu süreyi geçince döner semboller durur
+const NODATA_DAYS = 7; // Yahoo'da verisi olmayan döner semboller bu kadar gün yeniden sorulmaz
+
+function readPrevJson(rel) {
+  const dir = process.env.PREV_DIR;
+  if (!dir) return null;
+  try { return JSON.parse(fs.readFileSync(path.join(dir, 'data', rel), 'utf8')); } catch { return null; }
+}
+const prevFile = (rel) => (process.env.PREV_DIR ? path.join(process.env.PREV_DIR, 'data', rel) : null);
 
 const r6 = (v) => (v == null ? v : Number(v.toPrecision(6)));
 
@@ -256,8 +269,11 @@ async function main() {
   fs.mkdirSync(path.join(OUT, 'data', 'i'), { recursive: true });
 
   const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'data', 'catalog.json'), 'utf8'));
-  const symbols = [...new Set(['TRY=X', ...catalog.items.map((it) => it.base || it.s)])]
+  const symbols = [...new Set(['TRY=X', ...catalog.items.filter((it) => !it.rot).map((it) => it.base || it.s)])]
     .filter((s) => !ONLY || ONLY.includes(s) || s === 'TRY=X').slice(0, LIMIT);
+  const coreSet = new Set(symbols);
+  const rotSymbols = catalog.items.filter((it) => it.rot && !coreSet.has(it.s)).map((it) => it.s)
+    .filter((s) => !ONLY || ONLY.includes(s)).slice(0, LIMIT);
   const failed = [];
   const failedIntra = [];
   let bytes = 0;
@@ -275,7 +291,8 @@ async function main() {
   let hintsFetched = 0;
 
   const extraFx = new Set();
-  const doSymbol = async (sym) => {
+  // rot: döner sembol; hatası genel hata sayısına girmez, dosyaları önceki yayından korunur
+  const doSymbol = async (sym, rot = false) => {
     try {
       const isyRec = isy.s[sym];
       const ca = isyRec?.e?.length ? unpackCA(isyRec.e) : null;
@@ -316,13 +333,26 @@ async function main() {
         write(`i/${staticFileName(sym)}.json`, packed || { '5d': null, '1d': null });
       } catch (e) {
         if (e.status === 404) write(`i/${staticFileName(sym)}.json`, { '5d': null, '1d': null });
+        else if (rot) copyPrev(`i/${staticFileName(sym)}.json`) || write(`i/${staticFileName(sym)}.json`, { '5d': null, '1d': null });
         else failedIntra.push(sym);
         console.warn(`  gün içi yok: ${sym} (${e.message})`);
       }
+      return 'ok';
     } catch (e) {
+      if (rot) return e.status === 404 ? 'nodata' : 'fail';
       failed.push(sym);
       console.warn(`  HATA: ${sym} (${e.message})`);
+      return 'fail';
     }
+  };
+  // Önceki yayındaki dosyayı aynen kopyalar (yoksa false)
+  let copiedBytes = 0;
+  const copyPrev = (rel) => {
+    const src = prevFile(rel);
+    if (!src || !fs.existsSync(src)) return false;
+    fs.copyFileSync(src, path.join(OUT, 'data', rel));
+    copiedBytes += fs.statSync(src).size;
+    return true;
   };
 
   // Fonlar (TEFAS) hisse verisiyle aynı anda çekilir; yazma en sonda
@@ -337,13 +367,51 @@ async function main() {
     if (++done % 100 === 0) console.log(`  ${done}/${symbols.length}`);
   });
   const fx = [...extraFx].filter((s) => !symbols.includes(s));
-  if (fx.length) await pool(fx, CONCURRENCY, doSymbol);
+  if (fx.length) await pool(fx, CONCURRENCY, (s) => doSymbol(s));
+
+  // Döner semboller: önce hiç dosyası olmayanlar, sonra önceki turun kaldığı yerden sırayla
+  const prevMeta = readPrevJson('meta.json') || {};
+  const today = new Date().toISOString().slice(0, 10);
+  const noData = Object.fromEntries(Object.entries(prevMeta.rotNoData || {})
+    .filter(([, d]) => Date.parse(today) - Date.parse(d) < NODATA_DAYS * 86400000));
+  const hasPrev = (s) => { const f = prevFile(`r/${staticFileName(s)}.json`); return !!f && fs.existsSync(f); };
+  const fresh = rotSymbols.filter((s) => !hasPrev(s) && !noData[s]);
+  const known = rotSymbols.filter((s) => hasPrev(s));
+  let cursor = (prevMeta.rotCursor || 0) % Math.max(known.length, 1);
+  const order = [...fresh, ...known.slice(cursor), ...known.slice(0, cursor)];
+  const rotDeadline = Math.min(Date.now() + ROT_SEC * 1000, t0 + TOTAL_SEC * 1000);
+  const rotOk = new Set();
+  let rotKnownDone = 0, rotFail = 0;
+  await pool(order, CONCURRENCY, async (sym) => {
+    if (Date.now() > rotDeadline) return;
+    const res = await doSymbol(sym, true);
+    if (res === 'ok') rotOk.add(sym);
+    else if (res === 'nodata') noData[sym] = today;
+    else rotFail++;
+    if (hasPrev(sym)) rotKnownDone++;
+  });
+  // Sırası gelmeyen ya da bu turda alınamayanlar: önceki dosyalar
+  const rotHave = new Set(rotOk);
+  for (const s of rotSymbols) {
+    if (rotOk.has(s)) continue;
+    const f = staticFileName(s);
+    if (copyPrev(`r/${f}.json`)) {
+      copyPrev(`d/${f}.json`);
+      copyPrev(`i/${f}.json`) || write(`i/${f}.json`, { '5d': null, '1d': null });
+      rotHave.add(s);
+    }
+  }
+  if (known.length) cursor = (cursor + rotKnownDone) % known.length;
+  console.log(`Döner semboller: ${rotOk.size} güncellendi (${fresh.length} yeni), ${rotFail} hata, ` +
+    `${rotHave.size - rotOk.size} önceki yayından; verisi olmayan ${Object.keys(noData).length}; sitede ${rotHave.size}/${rotSymbols.length}`);
+  // Yayına giden katalog: dosyası olmayan döner semboller listelenmez, işaret alanı atılır
+  catalog.items = catalog.items.filter((it) => !it.rot || rotHave.has(it.s)).map(({ rot, ...it }) => it);
 
   // Fonların kataloğa eklenmesi
   const fundItems = await fundsJob;
   if (fundItems.length) {
     write('catalog.json', { ...catalog, groups: [...catalog.groups, ...FUND_GROUPS], items: [...catalog.items, ...fundItems] });
-  }
+  } else write('catalog.json', catalog);
 
   // Ön yüzü statik moda al
   const builtAt = new Date().toISOString();
@@ -357,7 +425,10 @@ async function main() {
   ];
   if (hintsFetched) console.log(`İş Yatırım: ${hintsFetched} gün / dönem için ham fiyat alındı`);
   write('isy.json', isy);
-  write('meta.json', { builtAt, symbols: symbols.length - failed.length, failed, failedFiles });
+  write('meta.json', {
+    builtAt, symbols: symbols.length - failed.length, failed, failedFiles,
+    rotSymbols: rotHave.size, rotCursor: cursor, rotNoData: noData,
+  });
 
   const secs = ((Date.now() - t0) / 1000).toFixed(0);
   console.log(`Bitti: ${symbols.length - failed.length}/${symbols.length} sembol, ${(bytes / 1e6).toFixed(1)} MB veri, ${secs} sn -> ${OUT}`);

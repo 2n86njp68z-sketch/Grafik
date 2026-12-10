@@ -1149,7 +1149,7 @@ function renderList() {
       const d = document.createElement('div');
       d.className = 'list-empty';
       d.textContent = api.isStatic
-        ? 'Sonuç yok. Web sürümünde yalnızca listedeki ~2.700 sembol var.'
+        ? `Sonuç yok. Web sürümünde yalnızca listedeki ${state.catalog.items.length.toLocaleString('tr-TR')} sembol var.`
         : state.query.trim().length >= 2 ? 'Aranıyor…' : 'Sonuç yok';
       frag.append(d);
     }

@@ -14,13 +14,15 @@ saatte bir, hafta sonu günde bir otomatik güncellenir (sayfanın altında son 
 
 ## Neler var?
 
-- **~2.700 hazır enstrüman**, sol menüde gruplar halinde:
+- **~7.000 hazır enstrüman** (fonlarla ~9.400), sol menüde gruplar halinde:
   - **BIST**: 596 hisse + BIST 100, BIST 30, BIST Banka, BIST Sınai endeksleri
     (diğer BIST endekslerinin geçmiş verisi Yahoo Finance'te bulunmuyor)
   - **ABD**: S&P 500'ün tamamı (503 hisse), Dow Jones 30, popüler diğer hisseler (ASML, TSM, Shopify…),
     21 endeks (S&P 500, Nasdaq, Dow, Russell, SOX, VIX; S&P 500 ve Russell 2000'in **toplam getiri** versiyonları)
-  - **ETF**: fon büyüklüğüne (AUM) göre en büyük **1500 ABD ETF'i** ve seçilen Avrupa ETF'leri (ör. SXR8) (büyükten küçüğe sıralı;
-    `npm run catalog -- --etf` ile yenilenir)
+  - **ETF**: **ABD'de işlem gören ETF'lerin tamamı** (~5.800) ve seçilen Avrupa ETF'leri (ör. SXR8). Önce fon büyüklüğüne (AUM)
+    göre en büyük 1500'ü (`npm run catalog -- --etf` ile yenilenir, web sitesinde her saat güncellenir), sonra kalanlar
+    alfabetik (NASDAQ Trader sembol dizini, `node scripts/add-us-etfs.mjs <GENIUS src/data/etf.ts>` ile eklenir; web
+    sitesinde her turda sırayla bir bölümü güncellenir, her biri birkaç saatte bir tazelenir)
   - **Emtia**: Altın, **Gram Altın**, Gümüş, Gram Gümüş, Platin, Paladyum, Bakır, Petrol (WTI/Brent), Doğal Gaz
   - **Döviz & Kripto**: USD/TRY, EUR/TRY, GBP/TRY, EUR/USD, Dolar Endeksi, Bitcoin, Ethereum
   - **TEFAS ve BES fonları**: ~2.400 yatırım ve emeklilik fonu, fiyatları doğrudan TEFAS'tan (fon fiyatı getiriyi
