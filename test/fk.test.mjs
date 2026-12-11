@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   bistTtm, bistPeriods, bistAvailKey, parseMaliTablo, pdSamples, parseKapIndex, parseNdxWikitext,
-  secQuarters, secTtm, parseSecFacts, splitFactorAfter, fkFileBist, fkFileUs, indexPe,
+  secQuarters, secTtm, parseSecFacts, splitFactorAfter, fkFileBist, fkFileUs, indexPe, cleanShares,
 } from '../lib/fk.js';
 import { peAt, peStats } from '../public/js/fk.js';
 
@@ -138,4 +138,15 @@ test('F/K değerlemesi: ortancaya göre ucuz / ederinde / pahalı', async () => 
   assert.equal(peValuation(11, 10).level, 'rich1');
   assert.equal(peValuation(20, 10).level, 'rich2');
   assert.equal(peValuation(-1, 10), null);
+});
+
+test('SEC hisse adedi: ölçek hatası, tek sapma ve kabuk şirket dönemi temizlenir', () => {
+  // binlik birimle girilmiş kayıt (484 = 484 milyon) ve milyon kat fazla kayıt düzeltilir
+  assert.deepEqual(cleanShares([['a', 484], ['b', 490e12], ['c', 495e6], ['d', 500e6]]).map((x) => Math.round(x[1] / 1e6)), [484, 490, 495, 500]);
+  // iki komşusu tutarken tek başına sapan kayıt atılır
+  assert.deepEqual(cleanShares([['a', 950e6], ['b', 40e6], ['c', 930e6], ['d', 920e6]]).map((x) => x[0]), ['a', 'c', 'd']);
+  // 20 kattan büyük sıçramanın öncesi (birleşme öncesi kabuk şirket) atılır, sıfırlar da
+  assert.deepEqual(cleanShares([['a', 4803], ['b', 0], ['c', 508e6], ['d', 526e6]]).map((x) => x[0]), ['c', 'd']);
+  // gerçek pay artışı (sermaye artırımı) korunur
+  assert.equal(cleanShares([['a', 136e6], ['b', 1.55e9], ['c', 1.6e9]]).length, 3);
 });
