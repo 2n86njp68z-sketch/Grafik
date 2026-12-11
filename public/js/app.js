@@ -642,7 +642,7 @@ function peVerdict(st, pv) {
     const st2 = i0 > 0 ? peStats(pv.s.k.slice(i0), pv.vals.slice(i0)) : null;
     if (st2 && st2.n >= 250) line(st2.med, `Yalnız enflasyon muhasebesi sonrasına göre (${F.fmtDateKeyNumeric(TMS29_KEY)}'ten beri) ortancanın`);
   }
-  box.append(span('pe-note muted', 'Hissenin kendi geçmişine göre basit bir karşılaştırmadır: büyüme, faiz ya da kâr beklentisi değiştiyse geçmişin ortancası bugün için "eder" olmayabilir. Yatırım tavsiyesi değildir.'));
+  box.append(span('pe-note muted', (D.fk?.idx ? 'Endeksin' : 'Hissenin') + ' kendi geçmişine göre basit bir karşılaştırmadır: büyüme, faiz ya da kâr beklentisi değiştiyse geçmişin ortancası bugün için "eder" olmayabilir. Yatırım tavsiyesi değildir.'));
   return box;
 }
 
