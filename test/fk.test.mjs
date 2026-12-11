@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   bistTtm, bistPeriods, bistAvailKey, parseMaliTablo, pdSamples, parseKapIndex, parseNdxWikitext,
-  secQuarters, secTtm, parseSecFacts, splitFactorAfter, fkFileBist, fkFileUs, indexPe, cleanShares,
+  secQuarters, secTtm, parseSecFacts, splitFactorAfter, fkFileBist, fkFileUs, indexPe, cleanShares, indexExplain,
 } from '../lib/fk.js';
-import { peAt, peStats } from '../public/js/fk.js';
+import { peAt, peStats, peComments } from '../public/js/fk.js';
 
 test('BIST: birikimli çeyreklerden son 12 ay', () => {
   const cum = { '2023/12': 100, '2024/3': 30, '2024/6': 50, '2023/3': 20, '2023/6': 40, '2024/12': 120 };
@@ -149,4 +149,41 @@ test('SEC hisse adedi: ölçek hatası, tek sapma ve kabuk şirket dönemi temiz
   assert.deepEqual(cleanShares([['a', 4803], ['b', 0], ['c', 508e6], ['d', 526e6]]).map((x) => x[0]), ['c', 'd']);
   // gerçek pay artışı (sermaye artırımı) korunur
   assert.equal(cleanShares([['a', 136e6], ['b', 1.55e9], ['c', 1.6e9]]).length, 3);
+});
+
+test('endeks dökümü ve otomatik yorumlar', () => {
+  const keys = ['2025-01-02', '2025-07-01', '2026-01-02'];
+  const mk = (sym, c0, c1, e0, e1, o1) => ({
+    sym, keys, closes: [c0, c0, c1],
+    fk: { s: [['2024-01-01', 10]], q: [['2024-12-01', e0, '2024-09-30'], ['2025-12-01', e1, '2025-09-30']], ...(o1 ? { o: [['2025-12-01', o1, '2025-09-30']] } : {}) },
+  });
+  // A: kâr 10 → 30 (faaliyet kârı 20: net kâr faaliyet kârını aşıyor), B: kâr 10 → 10
+  const parts = [mk('A', 10, 12, 10, 30, 20), mk('B', 10, 10, 10, 10, 12)];
+  const x = indexExplain(parts, keys, [10, 10, 5.5]);
+  assert.equal(x.k0, '2025-01-02');
+  assert.equal(x.mc0, 200); assert.equal(x.mc1, 220);
+  assert.equal(x.e0, 20); assert.equal(x.e1, 40);
+  assert.deepEqual(x.top, [['A', 20]]);
+  assert.deepEqual(x.op1, { ne: 40, op: 32, n: 2, ex: [['A', 10]] });
+  const f = { num: (v, d) => v.toFixed(d), money: (v) => `${v} $`, name: (s) => s, period: (e) => e };
+  // n >= 5 şartı: 2 şirketle faaliyet kârı yorumu çıkmaz; ayrıştırma ve sürükleyenler çıkar
+  const t = peComments({ idx: true, x }, keys, [], f).map((c) => c.text);
+  assert.equal(t.length, 2);
+  assert.match(t[0], /piyasa değeri %\+10, toplam 12 aylık kârı %\+100/);
+  assert.match(t[0], /düşüşün asıl sebebi kârlardaki artış/);
+  assert.match(t[1], /%100 kadarı 1 şirketten: A \(\+20 \$\)/);
+  const t2 = peComments({ idx: true, x: { ...x, op1: { ...x.op1, n: 5 } } }, keys, [], f);
+  assert.equal(t2[2].kind, 'warn');
+  assert.match(t2[2].text, /faaliyet kârının 1\.25 katı/);
+
+  // Hisse: kâr bir çeyrekte %50 sıçradı, net kâr faaliyet kârını aşıyor
+  const fk = { s: [['2024-01-01', 10]], q: [['2024-12-01', 10, '2024-09-30'], ['2025-09-01', 20, '2025-06-30'], ['2025-12-01', 30, '2025-09-30']], o: [['2025-12-01', 25, '2025-09-30']] };
+  const h = peComments(fk, keys, [10, 10, 12], f);
+  assert.match(h[0].text, /F\/K 10\.0 → 4\.0: fiyat %\+20, hisse başı 12 aylık kâr %\+200/);
+  assert.match(h[0].text, /düşüşün asıl sebebi kârdaki artış/);
+  assert.equal(h[1].kind, 'warn'); assert.match(h[1].text, /%\+50 arttı/);
+  assert.match(h[2].text, /faaliyet kârının 1\.20 katı/);
+  // zarar
+  const z = peComments({ s: fk.s, q: [['2025-12-01', -5, '2025-09-30']] }, keys, [10, 10, 12], f);
+  assert.match(z[0].text, /net zarar/);
 });

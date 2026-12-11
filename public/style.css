@@ -272,6 +272,9 @@ a { color: var(--accent-text); }
 .pe-badge.down { background: rgba(239, 80, 80, 0.14); }
 .pe-text { font-size: 14px; color: var(--text); }
 .pe-note { font-size: 12px; }
+.pe-comments { display: flex; flex-direction: column; gap: 5px; margin: 4px 0 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
+.pe-comments p { margin: 0; font-size: 13.5px; line-height: 1.45; }
+.pe-comments-title { font-weight: 700; font-size: 13px; }
 
 .notes { display: flex; flex-direction: column; gap: 4px; color: var(--text-2); font-size: 12.5px; padding: 0 4px; }
 .notes p { margin: 0; }

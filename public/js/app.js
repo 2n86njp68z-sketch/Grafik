@@ -7,7 +7,7 @@ import {
 import * as F from './format.js';
 import { api } from './api.js';
 import { PriceChart } from './chart.js';
-import { peAt, peStats, earningsAt, peValuation, VALUATION_LABEL, TMS29_KEY } from './fk.js';
+import { peAt, peStats, earningsAt, peValuation, peComments, VALUATION_LABEL, TMS29_KEY } from './fk.js';
 import qrcode from '../vendor/qrcode.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -587,6 +587,8 @@ function renderPeMeasure(st) {
   hero.textContent = fmtPe(st.last.v);
   hero.append(span('mult', 'F/K'));
   detail.append(peVerdict(st, pv));
+  const cm = peCommentsBox(pv);
+  if (cm) detail.append(cm);
   detail.append(
     document.createTextNode(`Dönem ortancası ${fmtPe(st.med)} · ortalaması ${fmtPe(st.avg)}  `),
     span('muted', `${F.fmtDateKeyNumeric(pv.m ? pv.m.k0 : pv.s.k[0])} → ${F.fmtDateKeyNumeric(st.last.k)}`),
@@ -643,6 +645,32 @@ function peVerdict(st, pv) {
     if (st2 && st2.n >= 250) line(st2.med, `Yalnız enflasyon muhasebesi sonrasına göre (${F.fmtDateKeyNumeric(TMS29_KEY)}'ten beri) ortancanın`);
   }
   box.append(span('pe-note muted', (D.fk?.idx ? 'Endeksin' : 'Hissenin') + ' kendi geçmişine göre basit bir karşılaştırmadır: büyüme, faiz ya da kâr beklentisi değiştiyse geçmişin ortancası bugün için "eder" olmayabilir. Yatırım tavsiyesi değildir.'));
+  return box;
+}
+
+/** Verinin kendisinden çıkan otomatik yorumlar (kural tabanlı; bkz. peComments). */
+function peCommentsBox(pv) {
+  const shortName = (sym) => {
+    const n = state.bySym.get(sym)?.n || sym.replace(/\.IS$/, '');
+    return n.replace(/\s*\((Class|Seri|Series) [A-C]\)/gi, '').replace(/,?\s+(Inc\.?|Corp(oration|\.)?|Company|Co\.|Ltd\.?|plc|N\.V\.|Holdings?|Class [A-C]|A\.Ş\.?)(?=\s|$)/gi, '').trim() || sym;
+  };
+  const list = peComments(D.fk, pv.s.k, pv.s.v, {
+    num: (v, d) => F.fmtNumber(v, d),
+    money: (v) => fmtBig(v, D.native),
+    name: shortName,
+    period: periodLabel,
+  });
+  if (!list.length) return null;
+  const box = document.createElement('div');
+  box.className = 'pe-comments';
+  box.append(span('pe-comments-title', 'Otomatik yorumlar'));
+  for (const c of list) {
+    const p = document.createElement('p');
+    p.className = c.kind === 'warn' ? 'warn' : '';
+    p.textContent = (c.kind === 'warn' ? '⚠️ ' : '• ') + c.text;
+    box.append(p);
+  }
+  box.append(span('pe-note muted', 'Bu yorumlar bilanço verisinden kurallarla otomatik üretilir; şirket açıklamalarını ve haberleri bilmez.'));
   return box;
 }
 

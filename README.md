@@ -29,6 +29,9 @@ saatte bir, hafta sonu günde bir otomatik güncellenir (sayfanın altında son 
     ABD hisseleri (SEC EDGAR; `SEC_CONTACT` secret'ı gerekir, biçim: `Ad e-posta`) ve BIST 100, S&P 500, Nasdaq 100
     (bugünkü bileşenlerle). F/K = piyasa değeri ÷ son 12 ay net kâr; ortanca / en düşük / en yüksek çizgileri ve
     enflasyon muhasebesine (TMS 29) geçiş işareti. Geçmiş, İş Yatırım yavaş olduğu için ilk günlerde turlar boyunca dolar.
+    Kendi geçmişine göre ucuz / ederinde / pahalı rozeti ve verinin kendisinden kurallarla çıkan otomatik yorumlar
+    (F/K değişiminin fiyattan mı kârdan mı geldiği, endekste kâr artışını sürükleyen şirketler, kârda sıçrama,
+    ABD şirketlerinde net kâr / faaliyet kârı oranıyla faaliyet dışı kalemler).
     Kaynakları denemek için Actions'ta "F/K kaynak kontrolü" iş akışı.
   - **TEFAS ve BES fonları**: ~2.400 yatırım ve emeklilik fonu, fiyatları doğrudan TEFAS'tan (fon fiyatı getiriyi
     zaten içerir). Son 5 yılın geçmişi saatlik güncellemelerde birkaç turda tamamlanır (önce haftada bir gün, sonra her gün).
