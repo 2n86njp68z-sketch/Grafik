@@ -1,0 +1,26 @@
+# Tarihsel F/K kaynaklarını elle denemek için (Actions sekmesinden "Run workflow").
+# SEC_CONTACT secret'ı tanımlıysa ABD hisselerinin SEC verisi de denenir.
+name: F/K kaynak kontrolü
+
+on:
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: 'ABD hisseleri (boşlukla ayrılmış)'
+        required: false
+        default: 'AAPL MSFT NVDA GOOGL BRK-B JPM KO'
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Kontrol
+        env:
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
+          SYMBOLS: ${{ github.event.inputs.symbols }}
+        run: node scripts/fk-check.mjs $SYMBOLS

@@ -54,11 +54,13 @@ jobs:
           mkdir -p prev
           git fetch -q --depth=1 origin gh-pages
           # Sembol dosyaları da: sırası gelmeyen döner ETF'lerin dosyaları buradan kopyalanır (build-static.mjs)
-          git archive FETCH_HEAD data | tar -x -C prev --wildcards 'data/tefas-days.json' 'data/meta.json' 'data/d/*' 'data/r/*' 'data/i/*' || true
+          git archive FETCH_HEAD data | tar -x -C prev --wildcards 'data/tefas-days.json' 'data/meta.json' 'data/fk.json' 'data/d/*' 'data/r/*' 'data/i/*' || true
           ls prev/data/r 2>/dev/null | wc -l
       - name: Verileri çek ve siteyi oluştur
         env:
           PREV_DIR: prev
+          # Tarihsel F/K için SEC'in istediği iletişim bilgisi ("Ad e-posta"); yoksa ABD hisseleri atlanır
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
         run: node scripts/build-static.mjs site
       - name: gh-pages branch'ine yaz
         env:

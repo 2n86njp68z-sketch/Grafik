@@ -15,6 +15,7 @@ import { getDailyRaw, getIntraday } from '../lib/yahoo.js';
 import { fetchCorporateActions, fetchDayReturns, fetchRawCloses, isyCode, packCA, unpackCA } from '../lib/isyatirim.js';
 import { dateKey, lastIndexAtOrBefore, processDaily, staticFileName, unpackDaily } from '../public/js/calc.js';
 import { TEFAS_TYPES, fetchTefasDay, fundSymbol, mergeFundSeries, planTefasDays } from '../lib/tefas.js';
+import { emptyFkCache, fetchFundamentals, writeFkFiles } from '../lib/fk-build.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.resolve(process.argv[2] || path.join(ROOT, 'site'));
@@ -27,6 +28,23 @@ const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null; // test içi
 const ROT_SEC = Number(process.env.ROT_SEC) || 8 * 60; // döner semboller için süre
 const TOTAL_SEC = Number(process.env.TOTAL_SEC) || 20 * 60; // tüm derleme bu süreyi geçince döner semboller durur
 const NODATA_DAYS = 7; // Yahoo'da verisi olmayan döner semboller bu kadar gün yeniden sorulmaz
+// Tarihsel F/K temel verileri (lib/fk-build.js): fiyat verisiyle aynı anda, bu süre içinde toplanır
+const FK_SEC = Number(process.env.FK_SEC) || 13 * 60;
+const FK_WORKERS = Number(process.env.FK_WORKERS) || 4;
+
+async function loadFkCache() {
+  const prev = readPrevJson('fk.json');
+  if (prev?.v === 1) return prev;
+  const repo = process.env.GITHUB_REPOSITORY;
+  const url = process.env.PREV_SITE_URL || (repo ? `https://${repo.split('/')[0].toLowerCase()}.github.io/${repo.split('/')[1]}/` : null);
+  if (url) {
+    try {
+      const r = await fetch(url + 'data/fk.json', { signal: AbortSignal.timeout(30000) });
+      if (r.ok) { const j = await r.json(); if (j?.v === 1) return j; }
+    } catch { /* ilk yayın */ }
+  }
+  return emptyFkCache();
+}
 
 function readPrevJson(rel) {
   const dir = process.env.PREV_DIR;
@@ -283,6 +301,22 @@ async function main() {
     fs.writeFileSync(path.join(OUT, 'data', rel), s);
   };
 
+  // F/K kapsamı: BIST hisseleri, ABD hisseleri (S&P 500, Dow 30, diğer popüler) ve üç endeks
+  const inGroup = (it, ...g) => it.g.some((x) => g.includes(x));
+  const fkBist = catalog.items.filter((it) => it.t === 'stock' && inGroup(it, 'bist')).map((it) => it.s);
+  const fkUs = catalog.items.filter((it) => it.t === 'stock' && inGroup(it, 'sp500', 'dow', 'us-pop')).map((it) => it.s);
+  const sp500 = catalog.items.filter((it) => inGroup(it, 'sp500')).map((it) => it.s);
+  const fkIdx = ['XU100.IS', '^GSPC', '^NDX'];
+  const fkScope = new Set([...fkBist, ...fkUs, ...fkIdx]);
+  const fkDaily = new Map();
+  const fkCache = process.env.SKIP_FK ? emptyFkCache() : await loadFkCache();
+  const fkJob = process.env.SKIP_FK ? Promise.resolve() : fetchFundamentals(fkCache, {
+    bistCodes: fkBist.filter((s) => !ONLY || ONLY.includes(s)).map((s) => s.replace(/\.IS$/, '')),
+    usSyms: fkUs.filter((s) => !ONLY || ONLY.includes(s)),
+    deadline: t0 + FK_SEC * 1000,
+    workers: FK_WORKERS,
+  }).catch((e) => console.warn(`F/K atlandı: ${e.message}`));
+
   const isy = await loadIsyCache();
   isy.s = isy.s || {};
   await refreshIsy(isy, symbols.filter((s) => isyCode(s)));
@@ -322,6 +356,7 @@ async function main() {
         }
       }
       if (!daily.k.length) throw new Error('Bu sembol için fiyat geçmişi yok');
+      if (fkScope.has(sym)) fkDaily.set(sym, { k: daily.k, c: daily.c, splits: daily.splits || [] });
       const { hist, rec } = packDaily(daily);
       write(`d/${staticFileName(sym)}.json`, hist);
       write(`r/${staticFileName(sym)}.json`, rec);
@@ -406,6 +441,26 @@ async function main() {
     `${rotHave.size - rotOk.size} önceki yayından; verisi olmayan ${Object.keys(noData).length}; sitede ${rotHave.size}/${rotSymbols.length}`);
   // Yayına giden katalog: dosyası olmayan döner semboller listelenmez, işaret alanı atılır
   catalog.items = catalog.items.filter((it) => !it.rot || rotHave.has(it.s)).map(({ rot, ...it }) => it);
+
+  // Tarihsel F/K: temel veriler + günlük kapanışlar → hisse dosyaları ve endeks serileri
+  await fkJob;
+  if (!process.env.SKIP_FK) try {
+    fs.mkdirSync(path.join(OUT, 'data', 'fk'), { recursive: true });
+    const { files, idxInfo } = writeFkFiles(fkCache, fkDaily, write, {
+      bistSyms: fkBist, usSyms: fkUs,
+      indexes: [
+        { sym: 'XU100.IS', src: 'isyatirim', tms29: true, parts: (fkCache.idx.XU100?.list || []).map((c) => `${c}.IS`) },
+        { sym: '^GSPC', aliases: ['^SP500TR'], src: 'sec', parts: sp500 },
+        { sym: '^NDX', aliases: ['^XNDX'], src: 'sec', parts: fkCache.idx.NDX?.list || [], note: 'ABD dışı şirketler (SEC\'e 10-Q vermeyenler) hariç' },
+      ],
+    });
+    catalog.items = catalog.items.map((it) => (files.has(it.s) ? { ...it, fk: files.get(it.s) } : it));
+    write('fk.json', fkCache);
+    console.log(`F/K: ${files.size} sembol için dosya yazıldı; endeksler: ${idxInfo.join(', ') || 'yok'}`);
+  } catch (e) {
+    // F/K hatası sitenin geri kalanının yayınlanmasını engellemesin
+    console.warn(`F/K dosyaları yazılamadı: ${e.stack || e.message}`);
+  }
 
   // Fonların kataloğa eklenmesi
   const fundItems = await fundsJob;

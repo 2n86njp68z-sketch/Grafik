@@ -52,6 +52,7 @@ export class PriceChart {
     });
     this.cmpSeries = []; // karşılaştırma çizgileri
     this.baseLine = null;
+    this.guides = []; // yatay kılavuz çizgileri (F/K: ortalama, en düşük, en yüksek)
     this.data = [];
     this.applyTheme();
 
@@ -103,6 +104,8 @@ export class PriceChart {
    *   baseValue (kesikli çizgi; null = yok), selection: [{time, value}] | null,
    *   markers: [{time, text}], color (isteğe bağlı sabit renk), title,
    *   compare: [{ points: [{time, value}], color, title }]  (karşılaştırma çizgileri)
+   *   guides: [{ value, title, strong }]  (yatay kılavuz çizgileri)
+   *   flags: [{ time, text }]  (bilgi işaretleri, ör. enflasyon muhasebesine geçiş)
    * }
    */
   setView(view, keepRange = false) {
@@ -149,9 +152,15 @@ export class PriceChart {
     } else {
       this.sel.setData(view.points.map((p) => ({ time: p.time })));
     }
-    this.area.setMarkers((view.markers || []).map((m) => ({
-      time: m.time, position: 'aboveBar', shape: 'circle', color: c.accent, text: m.text, size: 1,
-    })));
+    this.area.setMarkers([
+      ...(view.flags || []).map((m) => ({ time: m.time, position: 'belowBar', shape: 'arrowUp', color: c.text, text: m.text, size: 1 })),
+      ...(view.markers || []).map((m) => ({ time: m.time, position: 'aboveBar', shape: 'circle', color: c.accent, text: m.text, size: 1 })),
+    ].sort((a, b) => a.time - b.time));
+    for (const g of this.guides) this.area.removePriceLine(g);
+    this.guides = (view.guides || []).map((g) => this.area.createPriceLine({
+      price: g.value, color: g.strong ? c.accent : c.base, lineWidth: 1,
+      lineStyle: g.strong ? LWC.LineStyle.Dashed : LWC.LineStyle.Dotted, axisLabelVisible: true, title: g.title || '',
+    }));
 
     if (this.baseLine) { this.area.removePriceLine(this.baseLine); this.baseLine = null; }
     if (view.baseValue != null) {

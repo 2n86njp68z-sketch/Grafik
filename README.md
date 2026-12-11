@@ -25,6 +25,11 @@ saatte bir, hafta sonu günde bir otomatik güncellenir (sayfanın altında son 
     sitesinde her turda sırayla bir bölümü güncellenir, her biri birkaç saatte bir tazelenir)
   - **Emtia**: Altın, **Gram Altın**, Gümüş, Gram Gümüş, Platin, Paladyum, Bakır, Petrol (WTI/Brent), Doğal Gaz
   - **Döviz & Kripto**: USD/TRY, EUR/TRY, GBP/TRY, EUR/USD, Dolar Endeksi, Bitcoin, Ethereum
+  - **Tarihsel F/K** (web sürümü, "F/K" düğmesi): BIST hisseleri (İş Yatırım mali tabloları ve piyasa değeri),
+    ABD hisseleri (SEC EDGAR; `SEC_CONTACT` secret'ı gerekir, biçim: `Ad e-posta`) ve BIST 100, S&P 500, Nasdaq 100
+    (bugünkü bileşenlerle). F/K = piyasa değeri ÷ son 12 ay net kâr; ortanca / en düşük / en yüksek çizgileri ve
+    enflasyon muhasebesine (TMS 29) geçiş işareti. Geçmiş, İş Yatırım yavaş olduğu için ilk günlerde turlar boyunca dolar.
+    Kaynakları denemek için Actions'ta "F/K kaynak kontrolü" iş akışı.
   - **TEFAS ve BES fonları**: ~2.400 yatırım ve emeklilik fonu, fiyatları doğrudan TEFAS'tan (fon fiyatı getiriyi
     zaten içerir). Son 5 yılın geçmişi saatlik güncellemelerde birkaç turda tamamlanır (önce haftada bir gün, sonra her gün).
   - Bilgisayarda çalışan sürümde listede olmayan her şey arama kutusundan bulunur (Yahoo Finance'teki tüm semboller)

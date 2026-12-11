@@ -32,6 +32,7 @@ const live = {
   intraday: (symbol, range) => getJson(`api/intraday?symbol=${encodeURIComponent(symbol)}&range=${range}`, 60e3),
   info: () => getJson('api/info', 0),
   search: (q) => getJson(`api/search?q=${encodeURIComponent(q)}`, 10 * 60e3),
+  fk: async () => null, // tarihsel F/K yalnız web sürümünde (derlemede hazırlanır)
 };
 
 const stat = {
@@ -47,6 +48,7 @@ const stat = {
   }),
   info: async () => ({ lan: false, urls: [], static: true }),
   search: async () => [],
+  fk: (symbol) => getJson(`data/fk/${staticFileName(symbol)}.json`, 60 * 60e3),
 };
 
 export const api = {

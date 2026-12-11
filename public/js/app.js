@@ -7,6 +7,7 @@ import {
 import * as F from './format.js';
 import { api } from './api.js';
 import { PriceChart } from './chart.js';
+import { peAt, peStats, earningsAt, TMS29_KEY } from './fk.js';
 import qrcode from '../vendor/qrcode.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -104,7 +105,10 @@ async function loadData(sym, item) {
   const daily = await api.daily(baseSym);
   const norm = normalizeCurrency(daily.currency);
   const fxSyms = [...new Set([...conversionPlan(norm.cur, 'TRY'), ...conversionPlan(norm.cur, 'USD')].map((p) => p.fx))];
-  const fxRes = await Promise.allSettled(fxSyms.map((s) => api.daily(s)));
+  const [fxRes, fk] = await Promise.all([
+    Promise.allSettled(fxSyms.map((s) => api.daily(s))),
+    item.fk ? api.fk(item.fk).catch(() => null) : null,
+  ]);
   const fxDaily = {};
   fxSyms.forEach((s, i) => { if (fxRes[i].status === 'fulfilled') fxDaily[s] = makeDailySeries(fxRes[i].value, false); });
   return {
@@ -122,6 +126,7 @@ async function loadData(sym, item) {
     intra: {},
     memo: new Map(),
     loadedAt: Date.now(),
+    fk, // tarihsel F/K verisi (yoksa null)
   };
 }
 
@@ -471,6 +476,8 @@ async function render(keepRange = false) {
   const cmp = compareSeries(view, cur);
   state.cmpView = cmp;
   const comparing = cmp.length > 0;
+  state.peView = null;
+  if (peActive()) { renderPe(keepRange); return; }
   const pct = state.mode === 'pct' || comparing; // karşılaştırmada her zaman yüzde
   const s = view.s;
   const points = s.time.map((t, i) => ({ time: t, value: pct ? s.v[i] / view.base : s.v[i] }));
@@ -500,6 +507,126 @@ async function render(keepRange = false) {
   renderNotes(view, cur, !!(view.truncated || m?.truncated), earliest);
 }
 
+// ---------------------------------------------------------------------------
+// Tarihsel F/K görünümü
+// ---------------------------------------------------------------------------
+
+function peActive() {
+  return state.mode === 'pe' && !!D?.fk && state.compare.length === 0;
+}
+
+const fmtPe = (v) => F.fmtNumber(v, v >= 100 ? 0 : 1);
+
+/** Büyük tutarlar: 146,9 milyar ₺ */
+function fmtBig(v, cur) {
+  const a = Math.abs(v);
+  const [d, u] = a >= 1e12 ? [1e12, 'trilyon'] : a >= 1e9 ? [1e9, 'milyar'] : a >= 1e6 ? [1e6, 'milyon'] : [1, ''];
+  const sym = cur === 'TRY' ? '₺' : cur === 'USD' ? '$' : cur;
+  return `${F.fmtNumber(v / d, Math.abs(v / d) >= 100 ? 0 : 1)}${u ? ' ' + u : ''} ${sym}`;
+}
+const periodLabel = (end) => `${end.slice(0, 4)}/${+end.slice(5, 7)}`;
+
+function renderPe(keepRange) {
+  // F/K yerel para biriminde, temettüsüz kapanıştan hesaplanır
+  const pv = buildView(D.native, false);
+  if (!pv) return;
+  let vals = pv.s.k.map((k, i) => peAt(D.fk, k, pv.s.v[i]));
+  // Grafik F/K'nın hesaplanabildiği ilk günden başlar (kâr verisi fiyat geçmişinden kısa)
+  const first = vals.findIndex((v) => v != null);
+  if (first > 0) {
+    pv.s = sliceSeries(pv.s, first);
+    vals = vals.slice(first);
+  }
+  state.view = pv;
+  const s = pv.s;
+  let lo = 0, hi = s.k.length - 1, m = null;
+  if (state.measure.kind === 'dates' && !pv.intraday) {
+    const a = s.k.findIndex((k) => k >= state.measure.from);
+    const b = lastIndexAtOrBefore(s.k, state.measure.to);
+    if (a >= 0 && b > a) { lo = a; hi = b; m = { k0: s.k[lo], k1: s.k[hi] }; }
+  }
+  const st = peStats(s.k.slice(lo, hi + 1), vals.slice(lo, hi + 1));
+  state.peView = { s, vals, st, m };
+  const points = s.time.map((t, i) => (vals[i] == null ? { time: t } : { time: t, value: vals[i] }));
+  const { selection, markers } = measureOverlay(m, pv, points);
+  const flags = [];
+  if (D.fk.tms29 && !pv.intraday) {
+    const i = s.k.findIndex((k) => k >= TMS29_KEY);
+    if (i > 0) flags.push({ time: s.time[i], text: 'TMS 29' });
+  }
+  const guides = st ? [
+    { value: st.med, title: 'Ortanca', strong: true },
+    { value: st.min.v, title: '' },
+    { value: st.max.v, title: '' },
+  ] : [];
+  chart.setView({
+    points, intraday: pv.intraday, up: true, log: state.log, formatter: fmtPe,
+    color: CMP_COLORS[0], title: '', compare: [], baseValue: null, selection, markers, flags, guides,
+  }, keepRange);
+  chart.setTopMargin(0.1);
+  renderLegend(null);
+  renderPeMeasure(st);
+  renderPeNotes();
+  if (!st) showMsg('Bu dönemde F/K hesaplanamıyor: şirket zarar etmiş ya da kâr verisi yok.');
+}
+
+function renderPeMeasure(st) {
+  const hero = $('resPct');
+  const detail = $('resDetail');
+  const extra = $('resExtra');
+  $('calcTitle').textContent = 'F/K özeti';
+  detail.textContent = '';
+  extra.textContent = '';
+  $('resCmp').hidden = true;
+  $('resetMeasure').hidden = state.measure.kind === 'period';
+  const pv = state.peView;
+  $('fromDate').value = pv?.m?.k0 || pv?.s.k[0] || '';
+  $('toDate').value = pv?.m?.k1 || pv?.s.k[pv.s.k.length - 1] || '';
+  hero.className = 'hero flat';
+  if (!st) { hero.textContent = '—'; detail.textContent = 'Seçilen dönemde F/K yok.'; return; }
+  hero.textContent = fmtPe(st.last.v);
+  hero.append(span('mult', 'F/K'));
+  detail.append(
+    document.createTextNode(`Dönem ortancası ${fmtPe(st.med)} · ortalaması ${fmtPe(st.avg)}  `),
+    span('muted', `${F.fmtDateKeyNumeric(pv.m ? pv.m.k0 : pv.s.k[0])} → ${F.fmtDateKeyNumeric(st.last.k)}`),
+  );
+  const items = [
+    ['En düşük', `${fmtPe(st.min.v)} (${F.fmtDateKeyNumeric(st.min.k)})`],
+    ['En yüksek', `${fmtPe(st.max.v)} (${F.fmtDateKeyNumeric(st.max.k)})`],
+    ['Dönem içindeki yeri', `%${Math.round(st.rank * 100)} (0 = en düşük, 100 = en yüksek)`],
+    ['Kâr getirisi (1 ÷ F/K)', `%${F.fmtNumber(100 / st.last.v, 1)}`],
+  ];
+  const e = earningsAt(D.fk, st.last.k);
+  if (e) items.push(['Son 12 ay net kâr', `${fmtBig(e[1], D.native)} (${periodLabel(e[2])} bilançosu)`]);
+  if (D.fk.idx) items.push(['Hesaba katılan şirket', `${D.fk.n} / ${D.fk.of}`]);
+  for (const [k, v] of items) {
+    const el = document.createElement('span');
+    el.append(span('muted', k + ': '), Object.assign(document.createElement('b'), { textContent: v }));
+    extra.append(el);
+  }
+}
+
+function renderPeNotes() {
+  const el = $('notes');
+  el.textContent = '';
+  const add = (t) => { const p = document.createElement('p'); p.textContent = t; el.append(p); };
+  const fk = D.fk;
+  if (fk.idx) {
+    add(`ℹ️ Endeks F/K'sı, endeksin bugünkü bileşenleriyle hesaplanır: toplam piyasa değeri ÷ toplam son 12 ay net kâr (zarar eden şirketler dahil). Geçmişte endekste olmayan şirketler de sayılır, endeksten çıkanlar sayılmaz. ${fk.n} / ${fk.of} şirketin verisi var${fk.note ? `; ${fk.note}` : ''}.`);
+  } else {
+    add('ℹ️ F/K = piyasa değeri ÷ son 12 ayın net kârı (ana ortaklık payı). Her bilanço, açıklandığı günden itibaren kullanılır.');
+  }
+  if (fk.src === 'isyatirim') {
+    add('ℹ️ Bilançoların açıklandığı gün yaklaşıktır: çeyrek sonundan 45 gün (1. ve 3. çeyrek), 60 gün (6 ay) ve 70 gün (yıllık) sonra.');
+    add('⚠️ 2023 yıl sonu bilançolarından itibaren şirketler enflasyon muhasebesi (TMS 29) uyguluyor; kâr o tarihten beri farklı yöntemle hesaplanıyor (grafikte "TMS 29" ile işaretli). Öncesi ve sonrası birebir karşılaştırılamaz; 2024\'ün ilk üç çeyreğindeki 12 aylık kâr iki yöntemi karıştırır.');
+    add('ℹ️ Yüksek enflasyonda F/K olduğundan yüksek görünür: fiyat bugünün, kâr ise son 12 ayın lirasıyladır. Faiz yüksekken aynı F/K daha pahalıdır; "kâr getirisi" satırını faizle karşılaştırabilirsiniz.');
+  } else {
+    add('ℹ️ Bilançoların açıklandığı gün, SEC\'e bildirildiği gündür (10-Q / 10-K).');
+  }
+  add('ℹ️ Zarar edilen ya da F/K\'nın 200\'ü aştığı (kârın çok küçük olduğu) dönemler boş bırakılır.');
+  add(`Kaynak: ${fk.src === 'isyatirim' ? 'İş Yatırım (mali tablolar ve piyasa değeri)' : 'SEC EDGAR (şirket bildirimleri)'}. Yatırım tavsiyesi değildir.`);
+}
+
 function measureOverlay(m, view, points) {
   const markers = [];
   let selection = null;
@@ -527,6 +654,20 @@ function renderLegend(hover) {
   el.textContent = '';
   const v = state.view;
   if (!v || !v.s.v.length) return;
+  if (state.peView && peActive()) {
+    const pv = state.peView;
+    let i = pv.s.k.length - 1;
+    if (hover) { i = chart.indexAtTime(hover.time); if (i < 0) i = 0; }
+    el.classList.remove('multi');
+    const val = pv.vals[i];
+    const e = earningsAt(D.fk, pv.s.k[i]);
+    el.append(
+      span('lg-val', val == null ? 'F/K —' : `F/K ${fmtPe(val)}`),
+      span('lg-pct flat', e ? `12 ay kâr ${fmtBig(e[1], D.native)}` : ''),
+      span('lg-date', F.fmtChartTime(pv.s.time[i], v.intraday)),
+    );
+    return;
+  }
   let i = v.s.v.length - 1;
   if (hover) {
     i = chart.indexAtTime(hover.time);
@@ -594,6 +735,7 @@ function renderHeader() {
 }
 
 function renderMeasure(m, cur, adj) {
+  $('calcTitle').textContent = 'Tarih aralığı getirisi';
   const hero = $('resPct');
   const detail = $('resDetail');
   const extra = $('resExtra');
@@ -859,8 +1001,16 @@ function buildRangeButtons() {
 function syncControls() {
   for (const b of $('rangeSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === state.range));
   const comparing = state.compare.length > 0; // karşılaştırmada her zaman yüzde gösterilir
+  const peOk = !!D?.fk;
+  const shownMode = comparing ? 'pct' : state.mode === 'pe' && !peOk ? 'price' : state.mode;
   for (const b of $('modeSeg').children) {
-    b.setAttribute('aria-pressed', String(b.dataset.v === (comparing ? 'pct' : state.mode)));
+    b.setAttribute('aria-pressed', String(b.dataset.v === shownMode));
+    if (b.dataset.v === 'pe') {
+      b.hidden = !peOk; // yalnız BIST / ABD hisseleri ve BIST 100, S&P 500, Nasdaq 100
+      b.disabled = comparing;
+      b.title = comparing ? 'Karşılaştırmada F/K gösterilmez' : 'Tarihsel F/K (fiyat / son 12 ay net kâr)';
+      continue;
+    }
     b.disabled = comparing && b.dataset.v === 'price';
     b.title = b.disabled ? 'Karşılaştırmada grafik yüzde değişim olarak gösterilir' : '';
   }
@@ -877,6 +1027,12 @@ function syncControls() {
     ? 'Temettüler ödendiği gün yeniden yatırılmış gibi hesaplanır (toplam getiri)'
     : 'Bu enstrümanda temettü yok (endeks, emtia, kur vb.)';
   $('logChk').checked = state.log;
+  if (peActive()) {
+    // F/K para biriminden ve temettüden bağımsız
+    for (const b of $('curSeg').children) b.disabled = true;
+    $('trChk').disabled = true;
+    $('trWrap').classList.add('disabled');
+  }
 }
 
 function setRange(r) {
