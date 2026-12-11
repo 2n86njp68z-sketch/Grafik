@@ -23,4 +23,5 @@ jobs:
         env:
           SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
           SYMBOLS: ${{ github.event.inputs.symbols }}
+          NDX_DEBUG: '1'
         run: node scripts/fk-check.mjs $SYMBOLS
