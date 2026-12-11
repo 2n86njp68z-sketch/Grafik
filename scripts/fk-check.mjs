@@ -12,7 +12,7 @@ const syms = process.argv.slice(2).length ? process.argv.slice(2) : ['AAPL', 'MS
 const fmt = (v) => (v == null ? '-' : Math.abs(v) >= 1e9 ? `${(v / 1e9).toFixed(2)} mlr` : String(v));
 
 if (process.env.NDX_DEBUG) {
-  const r = await fetch('https://en.wikipedia.org/w/api.php?action=parse&page=Nasdaq-100&prop=wikitext&format=json&formatversion=2');
+  const r = await fetch('https://en.wikipedia.org/w/api.php?action=parse&page=List_of_NASDAQ-100_companies&prop=wikitext&format=json&formatversion=2');
   const t = (await r.json())?.parse?.wikitext || '';
   for (const m of t.matchAll(/\{\|[^\n]*/g)) console.log('TABLO', m.index, m[0]);
   const i = t.search(/Ticker/i);
