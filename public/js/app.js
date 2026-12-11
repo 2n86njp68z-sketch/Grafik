@@ -7,7 +7,7 @@ import {
 import * as F from './format.js';
 import { api } from './api.js';
 import { PriceChart } from './chart.js';
-import { peAt, peStats, earningsAt, TMS29_KEY } from './fk.js';
+import { peAt, peStats, earningsAt, peValuation, VALUATION_LABEL, TMS29_KEY } from './fk.js';
 import qrcode from '../vendor/qrcode.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -586,6 +586,7 @@ function renderPeMeasure(st) {
   if (!st) { hero.textContent = '—'; detail.textContent = 'Seçilen dönemde F/K yok.'; return; }
   hero.textContent = fmtPe(st.last.v);
   hero.append(span('mult', 'F/K'));
+  detail.append(peVerdict(st, pv));
   detail.append(
     document.createTextNode(`Dönem ortancası ${fmtPe(st.med)} · ortalaması ${fmtPe(st.avg)}  `),
     span('muted', `${F.fmtDateKeyNumeric(pv.m ? pv.m.k0 : pv.s.k[0])} → ${F.fmtDateKeyNumeric(st.last.k)}`),
@@ -604,6 +605,45 @@ function renderPeMeasure(st) {
     el.append(span('muted', k + ': '), Object.assign(document.createElement('b'), { textContent: v }));
     extra.append(el);
   }
+}
+
+/**
+ * Şu anki F/K'yı hissenin kendi geçmişiyle karşılaştırır: dönemin ortancasına göre ucuz / ederinde / pahalı,
+ * ve F/K ortancaya dönerse (kâr aynı kalırsa) fiyatın ne olacağı. Enflasyon muhasebesine geçişi kapsayan BIST
+ * dönemlerinde yalnız geçiş sonrasına göre olanı da gösterilir.
+ */
+function peVerdict(st, pv) {
+  const box = document.createElement('div');
+  box.className = 'pe-verdict';
+  const MIN_DAYS = 500; // ~2 yıllık işlem günü
+  if (st.n < MIN_DAYS) {
+    box.append(span('muted', 'Ucuz / pahalı karşılaştırması için en az 2 yıllık F/K gerekir; daha uzun bir dönem seçin (ör. 10Y).'));
+    return box;
+  }
+  const line = (ref, label) => {
+    const v = peValuation(st.last.v, ref);
+    if (!v) return;
+    const row = document.createElement('div');
+    row.className = 'pe-row';
+    const cls = v.level === 'fair' ? 'flat' : v.dev < 0 ? 'up' : 'down';
+    const pct = `%${F.fmtNumber(Math.abs(v.dev) * 100, Math.abs(v.dev) < 0.1 ? 1 : 0)}`;
+    row.append(span(`pe-badge ${cls}`, `${VALUATION_LABEL[v.level]}${v.level === 'fair' ? '' : ' ' + pct}`));
+    const where = v.dev < 0 ? `${pct} altında` : v.dev > 0 ? `${pct} üstünde` : 'tam üstünde';
+    const move = v.mult >= 1
+      ? `fiyat ${F.fmtNumber(v.mult, 2)} kat olurdu (+%${F.fmtNumber((v.mult - 1) * 100, 0)})`
+      : `fiyat %${F.fmtNumber((1 - v.mult) * 100, 0)} düşerdi (${F.fmtNumber(v.mult, 2)} kat)`;
+    row.append(span('pe-text', `${label} (${fmtPe(ref)}) ${where}. F/K bu ortancaya dönerse, kâr aynı kalırsa ${move}.`));
+    box.append(row);
+  };
+  line(st.med, 'F/K, dönemin ortancasının');
+  // BIST: enflasyon muhasebesi öncesi ve sonrası birebir karşılaştırılamaz; yalnız sonrasına göre de göster
+  if (D.fk.tms29 && pv.s.k[0] < TMS29_KEY) {
+    const i0 = pv.s.k.findIndex((k) => k >= TMS29_KEY);
+    const st2 = i0 > 0 ? peStats(pv.s.k.slice(i0), pv.vals.slice(i0)) : null;
+    if (st2 && st2.n >= 250) line(st2.med, `Yalnız enflasyon muhasebesi sonrasına göre (${F.fmtDateKeyNumeric(TMS29_KEY)}'ten beri) ortancanın`);
+  }
+  box.append(span('pe-note muted', 'Hissenin kendi geçmişine göre basit bir karşılaştırmadır: büyüme, faiz ya da kâr beklentisi değiştiyse geçmişin ortancası bugün için "eder" olmayabilir. Yatırım tavsiyesi değildir.'));
+  return box;
 }
 
 function renderPeNotes() {
@@ -1116,6 +1156,15 @@ function bindControls() {
     if (!b) return;
     state.mode = b.dataset.v;
     store.set('mode', state.mode);
+    // F/K'da kısa dönem anlamsız: geçmişle karşılaştırma için en az 10 yıl göster
+    if (state.mode === 'pe' && ['1D', '1W', '1M', '3M', '6M', '1Y', '3Y', '5Y'].includes(state.range)) {
+      state.range = '10Y';
+      state.lastRange = '10Y';
+      store.set('range', state.range);
+      state.measure = { kind: 'period' };
+      writeHash();
+      return render();
+    }
     render(true);
   });
   $('curSeg').addEventListener('click', (e) => {

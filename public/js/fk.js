@@ -68,3 +68,20 @@ export function peStats(keys, vals) {
   const below = sorted.filter((v) => v < last.v).length;
   return { n: xs.length, last, min, max, avg, med, rank: below / sorted.length };
 }
+
+/**
+ * Şu anki F/K'nın bir referansa (dönemin ortancası) göre yeri.
+ * dev: F/K referansın ne kadar üstünde (+) / altında (−); mult: F/K referansa dönerse (kâr aynı kalırsa)
+ * fiyatın kaç katına çıkacağı; level: ±%5 içinde "ederinde", %15'e kadar "biraz", ötesi ucuz / pahalı.
+ */
+export function peValuation(cur, ref) {
+  if (!(cur > 0) || !(ref > 0)) return null;
+  const dev = cur / ref - 1;
+  const a = Math.abs(dev);
+  const level = a <= 0.05 ? 'fair' : dev < 0 ? (a <= 0.15 ? 'cheap1' : 'cheap2') : (a <= 0.15 ? 'rich1' : 'rich2');
+  return { dev, mult: ref / cur, level };
+}
+
+export const VALUATION_LABEL = {
+  fair: 'Ederinde', cheap1: 'Biraz ucuz', cheap2: 'Ucuz', rich1: 'Biraz pahalı', rich2: 'Pahalı',
+};

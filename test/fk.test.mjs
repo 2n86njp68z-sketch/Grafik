@@ -127,3 +127,15 @@ test('F/K özeti', () => {
   assert.equal(st.last.v, 7);
   assert.equal(st.rank, 1 / 3);
 });
+
+test('F/K değerlemesi: ortancaya göre ucuz / ederinde / pahalı', async () => {
+  const { peValuation } = await import('../public/js/fk.js');
+  assert.equal(peValuation(10, 10.3).level, 'fair');
+  assert.equal(peValuation(9, 10).level, 'cheap1');
+  const c = peValuation(8, 10);
+  assert.equal(c.level, 'cheap2');
+  assert.equal(c.mult, 1.25); // ortancaya dönerse fiyat 1,25 kat
+  assert.equal(peValuation(11, 10).level, 'rich1');
+  assert.equal(peValuation(20, 10).level, 'rich2');
+  assert.equal(peValuation(-1, 10), null);
+});
