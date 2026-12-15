@@ -134,22 +134,44 @@ export function processDaily(res, ca = null, dayRet = null, px = null) {
   const close = res?.indicators?.quote?.[0]?.close || [];
 
   const K = [], T = [], C = [];
+  const fixes = [];
+  const bistSym = isBist(meta.symbol);
+  // Yahoo'nun boş bıraktığı BIST günleri (çubuk var, kapanış yok): İş Yatırım ham kapanışıyla doldurulur.
+  // Ham fiyat, boşluğu çevreleyen gerçek günlerden birinde Yahoo'nun ölçeğine getirilir (donuk dönemlerle aynı).
+  const needPx = [];
+  let gap = [];
   for (let i = 0; i < ts.length; i++) {
     const c = close[i];
-    if (c == null || !Number.isFinite(c) || c <= 0) continue;
     const k = dateKey(ts[i], tz);
+    if (c == null || !Number.isFinite(c) || c <= 0) {
+      if (bistSym && (!K.length || k > K[K.length - 1]) && !gap.some((g) => g.k === k)) gap.push({ k, t: ts[i] });
+      continue;
+    }
     const n = K.length;
     if (n && K[n - 1] === k) { T[n - 1] = ts[i]; C[n - 1] = c; continue; } // aynı gün tekrar: sonuncusu güncel
     if (n && k < K[n - 1]) continue;
+    gap = gap.filter((g) => g.k < k);
+    if (gap.length && n) {
+      // Ölçek: boşluktan sonraki günden; o gün İş Yatırım'da yoksa (ör. bugün, kapanış henüz yok) önceki günden
+      const scale = px && px[k] > 0 ? c / px[k] : px && px[K[n - 1]] > 0 ? C[n - 1] / px[K[n - 1]] : null;
+      if (scale) {
+        for (const g of gap) {
+          if (!(px[g.k] > 0)) continue; // İş Yatırım'da da yoksa (tatil) boş kalır
+          K.push(g.k); T.push(g.t); C.push(px[g.k] * scale);
+          fixes.push({ type: 'gap', k: g.k });
+        }
+      } else if (!px || !(k in px)) {
+        needPx.push([K[n - 1], k]); // önceki gerçek günden çapa gününe kadar istenir
+      }
+    }
+    gap = [];
     K.push(k); T.push(ts[i]); C.push(c);
   }
   const n = K.length;
-  const fixes = [];
-  const bistSym = isBist(meta.symbol);
 
   // --- Yahoo'nun donuk fiyat dönemleri (BIST): İş Yatırım ham kapanışlarıyla doldur ---
   // Dönemden sonraki ilk gerçek gün çapa: ham fiyat, Yahoo'nun o günkü ölçeğine getirilir.
-  const needPx = [];
+
   if (bistSym) {
     let s0 = 0;
     for (let i = 1; i < n; i++) {
@@ -372,7 +394,7 @@ export function processDaily(res, ca = null, dayRet = null, px = null) {
     fixes,
     src: official ? 'isyatirim' : null, // temettü / sermaye olaylarının kaynağı
     need: [...need].sort(), // gerçek günlük değişimi bilinirse daha doğru düzeltilecek günler
-    needPx, // İş Yatırım ham fiyatıyla doldurulacak donuk dönemler [başlangıç, çapa günü]
+    needPx: needPx.sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)), // İş Yatırım ham fiyatıyla doldurulacak donuk dönemler [başlangıç, çapa günü]
     price: meta.regularMarketPrice,
     priceTime: meta.regularMarketTime,
   };

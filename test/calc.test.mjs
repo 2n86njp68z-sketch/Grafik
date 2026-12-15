@@ -204,6 +204,31 @@ test('Yahoo donuk fiyat dönemi (BIST) İş Yatırım ham kapanışlarıyla dold
   assert.ok(!d.fixes.some((f) => f.type === 'rescale')); // sahte 26 kat sıçrama kalmadı
 });
 
+test('Yahoo boş bıraktığı BIST günü (kapanış null) İş Yatırım ham kapanışıyla doldurulur', () => {
+  // THYAO 14.12.2026: Yahoo çubuğu var ama kapanış boş; BIST endeksleri o gün dolu
+  const keys = ['2026-12-10', '2026-12-11', '2026-12-14', '2026-12-15'];
+  const closes = [314, 334, null, 326.5];
+  const unknown = processDaily(yahoo({ symbol: 'THYAO.IS', keys, closes }));
+  assert.deepEqual(unknown.k, ['2026-12-10', '2026-12-11', '2026-12-15']);
+  assert.deepEqual(unknown.needPx, [['2026-12-11', '2026-12-15']]);
+  // Ham fiyat çapa günündeki Yahoo ölçeğine getirilir (burada ikisi aynı)
+  const d = processDaily(yahoo({ symbol: 'THYAO.IS', keys, closes }), null, null, { '2026-12-14': 332.75, '2026-12-15': 326.5 });
+  assert.deepEqual(d.k, keys);
+  close(d.c[2], 332.75);
+  assert.deepEqual(d.needPx, []);
+  assert.ok(d.fixes.some((f) => f.type === 'gap' && f.k === '2026-12-14'));
+  // Çapa günü (bugün) İş Yatırım'da henüz yoksa önceki günün ölçeği kullanılır
+  const t = processDaily(yahoo({ symbol: 'THYAO.IS', keys, closes }), null, null, { '2026-12-11': 334, '2026-12-14': 332.75, '2026-12-15': 0 });
+  close(t.c[2], 332.75);
+  // İş Yatırım'da da yoksa (tatil) boş kalır, tekrar istenmez
+  const h = processDaily(yahoo({ symbol: 'THYAO.IS', keys, closes }), null, null, { '2026-12-15': 326.5 });
+  assert.deepEqual(h.k, ['2026-12-10', '2026-12-11', '2026-12-15']);
+  assert.deepEqual(h.needPx, []);
+  // Son gün boşsa (henüz kapanış yok) beklenir; BIST dışında boş günler istenmez
+  assert.deepEqual(processDaily(yahoo({ symbol: 'THYAO.IS', keys: keys.slice(0, 3), closes: closes.slice(0, 3) })).needPx, []);
+  assert.deepEqual(processDaily(yahoo({ symbol: 'AAPL', tz: 'America/New_York', currency: 'USD', keys, closes })).needPx, []);
+});
+
 test('BIST dışı: gerçek sert düşüş (ör. bilanço sonrası %52) düzeltilmez', () => {
   const d = processDaily(yahoo({
     symbol: 'AAPL', tz: 'America/New_York', currency: 'USD',

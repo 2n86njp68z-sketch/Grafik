@@ -999,6 +999,8 @@ function fixNote(f) {
       return `🔧 ${day}: Yahoo'nun uyguladığı bölünme / bedelsiz (1 pay → ${shares(f.ratio)} pay) resmi kayıtlarda yok; geri alındı.`;
     case 'frozen':
       return `🔧 ${day} – ${F.fmtDateKeyNumeric(f.to)}: Yahoo bu dönemde fiyatı güncellememişti; gerçek işlem fiyatları İş Yatırım'dan alındı.`;
+    case 'gap':
+      return `🔧 ${day}: Yahoo bu günün kapanışını boş bırakmıştı; gerçek kapanış İş Yatırım'dan alındı.`;
     case 'rescale':
       return `🔧 Veri düzeltmesi: ${day} tarihindeki hatalı fiyat sıçraması (×${F.fmtNumber(f.factor, f.factor >= 10 ? 0 : 2)}) düzeltildi.`;
     case 'div-skip':
