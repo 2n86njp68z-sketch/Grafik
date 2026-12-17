@@ -24,7 +24,7 @@ const GROUPS = [
   { id: 'bist', name: 'BIST Hisseleri', short: 'BIST Hisse' },
   { id: 'sp500', name: 'S&P 500 Hisseleri', short: 'S&P 500' },
   { id: 'dow', name: 'Dow Jones 30 Hisseleri', short: 'Dow 30' },
-  { id: 'us-pop', name: 'Diğer Popüler ABD Hisseleri', short: 'ABD Diğer' },
+  { id: 'us-pop', name: 'Diğer ABD Hisseleri', short: 'ABD Diğer' },
   { id: 'etf', name: 'ETF\'ler (en büyük 1500 ABD ETF\'i + seçilenler)', short: 'ETF' },
 ];
 

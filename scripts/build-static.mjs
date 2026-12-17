@@ -301,7 +301,7 @@ async function main() {
     fs.writeFileSync(path.join(OUT, 'data', rel), s);
   };
 
-  // F/K kapsamı: BIST hisseleri, ABD hisseleri (S&P 500, Dow 30, diğer popüler) ve üç endeks
+  // F/K kapsamı: BIST hisseleri, ABD hisseleri (S&P 500, Dow 30, diğer ABD hisseleri) ve üç endeks
   const inGroup = (it, ...g) => it.g.some((x) => g.includes(x));
   const fkBist = catalog.items.filter((it) => it.t === 'stock' && inGroup(it, 'bist')).map((it) => it.s);
   const fkUs = catalog.items.filter((it) => it.t === 'stock' && inGroup(it, 'sp500', 'dow', 'us-pop')).map((it) => it.s);
@@ -434,6 +434,13 @@ async function main() {
       copyPrev(`d/${f}.json`);
       copyPrev(`i/${f}.json`) || write(`i/${f}.json`, { '5d': null, '1d': null });
       rotHave.add(s);
+      // F/K için kapanışlar önceki yayının dosyalarından (bu turda Yahoo'dan alınmadı)
+      if (fkScope.has(s)) {
+        try {
+          const d = unpackDaily(readPrevJson(`d/${f}.json`), readPrevJson(`r/${f}.json`));
+          if (d.k.length) fkDaily.set(s, { k: d.k, c: d.c, splits: d.splits || [] });
+        } catch { /* F/K bu tur yazılmaz */ }
+      }
     }
   }
   if (known.length) cursor = (cursor + rotKnownDone) % known.length;
