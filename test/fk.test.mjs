@@ -73,6 +73,29 @@ test('SEC: çeyrekler (yıllık − 9 ay) ve son 12 ay', () => {
   assert.deepEqual(secTtm(q), [['2023-12-31', '2024-02-20', 100], ['2024-03-31', '2024-05-01', 105]]);
 });
 
+test('SEC: 52/53 haftalık mali yıl (12+12+12+16 hafta, 16+12+12+12 hafta)', () => {
+  const f = (start, end, val, filed) => ({ start, end, val, filed });
+  // Costco tipi: çeyrekler 12 hafta, 4. çeyrek 16 hafta ve yalnız yıllık kayıttan çıkar
+  const cost = [
+    f('2023-09-04', '2023-11-26', 10, '2023-12-20'),
+    f('2023-11-27', '2024-02-18', 11, '2024-03-10'), f('2023-09-04', '2024-02-18', 21, '2024-03-10'),
+    f('2024-02-19', '2024-05-12', 12, '2024-06-01'), f('2023-09-04', '2024-05-12', 33, '2024-06-01'),
+    f('2023-09-04', '2024-09-01', 50, '2024-10-09'),
+  ];
+  const q = secQuarters(cost);
+  assert.deepEqual(q.map((x) => [x.end, x.val]), [['2023-11-26', 10], ['2024-02-18', 11], ['2024-05-12', 12], ['2024-09-01', 17]]);
+  assert.deepEqual(secTtm(q), [['2024-09-01', '2024-10-09', 50]]);
+  // Kroger tipi: 1. çeyrek 16 hafta; diğerleri yalnız birikimli (28 hafta, 40 hafta, yıl)
+  const kr = [
+    f('2023-01-29', '2023-05-20', 16, '2023-06-15'),
+    f('2023-01-29', '2023-08-12', 28, '2023-09-10'),
+    f('2023-01-29', '2023-11-04', 40, '2023-12-01'),
+    f('2023-01-29', '2024-02-03', 52, '2024-04-01'),
+  ];
+  assert.deepEqual(secQuarters(kr).map((x) => [x.end, x.val]), [['2023-05-20', 16], ['2023-08-12', 12], ['2023-11-04', 12], ['2024-02-03', 12]]);
+  assert.deepEqual(secTtm(secQuarters(kr)).map((x) => x[2]), [52]);
+});
+
 test('SEC: companyfacts ayrıştırma (ilk açıklanan değer, pay sayısı)', () => {
   const u = (start, end, val, filed, form = '10-Q') => ({ start, end, val, filed, form });
   const json = { facts: { 'us-gaap': {
