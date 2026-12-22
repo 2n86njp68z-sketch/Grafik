@@ -4,7 +4,7 @@ import {
   buildBasket, parseBasket, serializeBasket,
   dateKey, tzOffsetSec, keyToSec, processDaily, processIntraday, makeDailySeries, makeIntradaySeries,
   makeRateLookup, convertSeries, conversionPlan, rangeStartKey, changeBetweenDates, baseIndexForKey,
-  annualized, normalizeCurrency,
+  annualized, normalizeCurrency, weekdaysBetween,
 } from '../public/js/calc.js';
 
 const close = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps * Math.max(1, Math.abs(b)), `${a} ≉ ${b}`);
@@ -196,7 +196,8 @@ test('Yahoo donuk fiyat dönemi (BIST) İş Yatırım ham kapanışlarıyla dold
   }
   keys.push('2023-03-24'); closes.push(310); px['2023-03-24'] = 310;
   const unknown = processDaily(yahoo({ symbol: 'KSTUR.IS', keys, closes }));
-  assert.deepEqual(unknown.needPx, [['2023-03-06', '2023-03-24']]);
+  // 20–23 Mart hafta içi günleri Yahoo'da yok: onlar da sorulur
+  assert.deepEqual(unknown.needPx, [['2023-03-17', '2023-03-24'], ['2023-03-06', '2023-03-24']]);
   const d = processDaily(yahoo({ symbol: 'KSTUR.IS', keys, closes }), null, null, px);
   close(d.c[0], 250);
   close(d.c[11], 283);
@@ -226,6 +227,30 @@ test('Yahoo boş bıraktığı BIST günü (kapanış null) İş Yatırım ham k
   assert.deepEqual(h.needPx, []);
   // Son gün boşsa (henüz kapanış yok) beklenir; BIST dışında boş günler istenmez
   assert.deepEqual(processDaily(yahoo({ symbol: 'THYAO.IS', keys: keys.slice(0, 3), closes: closes.slice(0, 3) })).needPx, []);
+  assert.deepEqual(processDaily(yahoo({ symbol: 'AAPL', tz: 'America/New_York', currency: 'USD', keys, closes })).needPx, []);
+});
+
+test('Yahoo hiç vermediği BIST iş günü (çubuk yok) İş Yatırım kapanışıyla doldurulur', () => {
+  // THYAO 21.12.2026 (pazartesi): Yahoo'da gün hiç yok; endeks dolu
+  const keys = ['2026-12-17', '2026-12-18', '2026-12-22'];
+  const closes = [331, 337.75, 339.25];
+  const unknown = processDaily(yahoo({ symbol: 'THYAO.IS', keys, closes }));
+  assert.deepEqual(unknown.k, keys);
+  assert.deepEqual(unknown.needPx, [['2026-12-18', '2026-12-22']]);
+  const d = processDaily(yahoo({ symbol: 'THYAO.IS', keys, closes }), null, null, { '2026-12-21': 335.5, '2026-12-22': 339.25 });
+  assert.deepEqual(d.k, ['2026-12-17', '2026-12-18', '2026-12-21', '2026-12-22']);
+  close(d.c[2], 335.5);
+  assert.deepEqual(d.needPx, []);
+  assert.ok(d.fixes.some((f) => f.type === 'missing' && f.k === '2026-12-21'));
+  // Hafta sonu boşluk sayılmaz; tatilse (İş Yatırım'da da yok) boş kalır ve tekrar istenmez
+  const h = processDaily(yahoo({ symbol: 'THYAO.IS', keys, closes }), null, null, { '2026-12-22': 339.25 });
+  assert.deepEqual(h.k, keys);
+  assert.deepEqual(h.needPx, []);
+  // Eski boşluklar (son haftalardan önce) aranmaz; BIST dışında hiç aranmaz
+  const oldKeys = ['2026-11-02', ...weekdaysBetween('2026-11-03', '2026-12-23')]; // 03.11 eksik ama eski
+  const old = processDaily(yahoo({ symbol: 'THYAO.IS', keys: oldKeys, closes: oldKeys.map((_, i) => 300 + i) }));
+  assert.equal(old.k.length, oldKeys.length);
+  assert.deepEqual(old.needPx, []);
   assert.deepEqual(processDaily(yahoo({ symbol: 'AAPL', tz: 'America/New_York', currency: 'USD', keys, closes })).needPx, []);
 });
 

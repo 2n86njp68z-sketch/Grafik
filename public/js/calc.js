@@ -114,6 +114,20 @@ const CA_SMALL = Math.log(1.2);
 // ediyor). Bu kadar gün aynı kalan dönem, İş Yatırım ham fiyatı varsa onunla doldurulur.
 const FROZEN_MIN = 10;
 
+// Yahoo'nun hiç vermediği BIST iş günleri bu kadar gün geriye kadar aranır
+const MISSING_DAYS = 21;
+const daysBetweenKeys = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5);
+
+/** a ile b arasındaki (ikisi de hariç) hafta içi günler. */
+export function weekdaysBetween(a, b) {
+  const out = [];
+  for (let t = Date.parse(`${a}T00:00:00Z`) + 864e5, end = Date.parse(`${b}T00:00:00Z`); t < end; t += 864e5) {
+    const wd = new Date(t).getUTCDay();
+    if (wd !== 0 && wd !== 6) out.push(new Date(t).toISOString().slice(0, 10));
+  }
+  return out;
+}
+
 /**
  * Yahoo /v8/finance/chart günlük yanıtını işler.
  * Dönen `c` bölünmelere göre düzeltilmiş kapanış, `a` ise temettüler yeniden
@@ -140,6 +154,11 @@ export function processDaily(res, ca = null, dayRet = null, px = null) {
   // Ham fiyat, boşluğu çevreleyen gerçek günlerden birinde Yahoo'nun ölçeğine getirilir (donuk dönemlerle aynı).
   const needPx = [];
   let gap = [];
+  // Yahoo bazen BIST hissesinin bir iş gününü hiç vermiyor (endekste var, hissede çubuk yok). Son günlerde
+  // iki gerçek gün arasında kalan hafta içi günler de boşluk sayılır; tatilse İş Yatırım'da da yoktur, boş kalır.
+  // Yalnız son haftalara bakılır: eski tatiller için her hissede İş Yatırım'a boşuna sorulmasın.
+  const lastKey = ts.length ? dateKey(ts[ts.length - 1], tz) : '';
+  const missingFrom = lastKey ? new Date(Date.parse(`${lastKey}T00:00:00Z`) - MISSING_DAYS * 864e5).toISOString().slice(0, 10) : '';
   for (let i = 0; i < ts.length; i++) {
     const c = close[i];
     const k = dateKey(ts[i], tz);
@@ -151,6 +170,12 @@ export function processDaily(res, ca = null, dayRet = null, px = null) {
     if (n && K[n - 1] === k) { T[n - 1] = ts[i]; C[n - 1] = c; continue; } // aynı gün tekrar: sonuncusu güncel
     if (n && k < K[n - 1]) continue;
     gap = gap.filter((g) => g.k < k);
+    if (bistSym && n && k > missingFrom) {
+      for (const d of weekdaysBetween(K[n - 1], k)) {
+        if (d > missingFrom && !gap.some((g) => g.k === d)) gap.push({ k: d, t: ts[i] - daysBetweenKeys(d, k) * 86400, missing: true });
+      }
+      gap.sort((a, b) => (a.k < b.k ? -1 : 1));
+    }
     if (gap.length && n) {
       // Ölçek: boşluktan sonraki günden; o gün İş Yatırım'da yoksa (ör. bugün, kapanış henüz yok) önceki günden
       const scale = px && px[k] > 0 ? c / px[k] : px && px[K[n - 1]] > 0 ? C[n - 1] / px[K[n - 1]] : null;
@@ -158,7 +183,7 @@ export function processDaily(res, ca = null, dayRet = null, px = null) {
         for (const g of gap) {
           if (!(px[g.k] > 0)) continue; // İş Yatırım'da da yoksa (tatil) boş kalır
           K.push(g.k); T.push(g.t); C.push(px[g.k] * scale);
-          fixes.push({ type: 'gap', k: g.k });
+          fixes.push({ type: g.missing ? 'missing' : 'gap', k: g.k });
         }
       } else if (!px || !(k in px)) {
         needPx.push([K[n - 1], k]); // önceki gerçek günden çapa gününe kadar istenir

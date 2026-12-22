@@ -1001,6 +1001,8 @@ function fixNote(f) {
       return `🔧 ${day} – ${F.fmtDateKeyNumeric(f.to)}: Yahoo bu dönemde fiyatı güncellememişti; gerçek işlem fiyatları İş Yatırım'dan alındı.`;
     case 'gap':
       return `🔧 ${day}: Yahoo bu günün kapanışını boş bırakmıştı; gerçek kapanış İş Yatırım'dan alındı.`;
+    case 'missing':
+      return `🔧 ${day}: Yahoo bu günü hiç vermemişti; gerçek kapanış İş Yatırım'dan alındı.`;
     case 'rescale':
       return `🔧 Veri düzeltmesi: ${day} tarihindeki hatalı fiyat sıçraması (×${F.fmtNumber(f.factor, f.factor >= 10 ? 0 : 2)}) düzeltildi.`;
     case 'div-skip':
