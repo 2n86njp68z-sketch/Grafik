@@ -140,8 +140,9 @@ export function weekdaysBetween(a, b) {
  * `dayRet` (isteğe bağlı): { 'YYYY-MM-DD': o günün gerçek fiyat değişimi (oran) }. Tahminle
  * düzeltilen günlerde o günün değişimi 0 sayılmak yerine bununla korunur (İş Yatırım ham fiyatından).
  * `px` (isteğe bağlı): { 'YYYY-MM-DD': ham kapanış } — Yahoo'nun donuk fiyat dönemlerini doldurur.
+ * `now` (isteğe bağlı): serinin sonundaki eksik günlerden yalnız bugünden öncekiler (kapanışı kesinleşmiş) doldurulur.
  */
-export function processDaily(res, ca = null, dayRet = null, px = null) {
+export function processDaily(res, ca = null, dayRet = null, px = null, now = Date.now()) {
   const meta = res?.meta || {};
   const tz = meta.exchangeTimezoneName || 'UTC';
   const ts = res?.timestamp || [];
@@ -191,6 +192,30 @@ export function processDaily(res, ca = null, dayRet = null, px = null) {
     }
     gap = [];
     K.push(k); T.push(ts[i]); C.push(c);
+  }
+
+  // Serinin sonunda Yahoo'nun hiç vermediği ya da boş bıraktığı iş günleri (ör. cuma eksikse hafta sonu boyunca):
+  // anlık fiyatın günü (regularMarketTime) bunları kapsıyorsa önceki gerçek günün ölçeğiyle İş Yatırım'dan
+  // doldurulur. Bugün (kapanış henüz kesin değil) beklenir; işlem görmeyen hissede anlık fiyat günü de eski kalır.
+  if (bistSym && K.length && meta.regularMarketTime) {
+    const marketDay = dateKey(meta.regularMarketTime, tz);
+    const today = dateKey(Math.floor(now / 1000), tz);
+    const lastReal = K[K.length - 1];
+    const tail = [...weekdaysBetween(lastReal, marketDay), ...(marketDay > lastReal ? [marketDay] : [])]
+      .filter((d) => d < today && d > missingFrom);
+    if (tail.length) {
+      const scale = px && px[lastReal] > 0 ? C[C.length - 1] / px[lastReal] : null;
+      const lastT = T[T.length - 1];
+      if (scale) {
+        for (const d of tail) {
+          if (!(px[d] > 0)) continue; // İş Yatırım'da da yoksa (tatil) boş kalır
+          K.push(d); T.push(lastT + daysBetweenKeys(lastReal, d) * 86400); C.push(px[d] * scale);
+          fixes.push({ type: 'missing', k: d });
+        }
+      } else if (!px || !(tail[tail.length - 1] in px)) {
+        needPx.push([lastReal, tail[tail.length - 1]]);
+      }
+    }
   }
   const n = K.length;
 

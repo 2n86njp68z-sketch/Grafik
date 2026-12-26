@@ -254,6 +254,34 @@ test('Yahoo hiç vermediği BIST iş günü (çubuk yok) İş Yatırım kapanı�
   assert.deepEqual(processDaily(yahoo({ symbol: 'AAPL', tz: 'America/New_York', currency: 'USD', keys, closes })).needPx, []);
 });
 
+test('Serinin sonunda Yahoo hiç vermediği BIST günü (cuma) hafta sonu İş Yatırım kapanışıyla doldurulur', () => {
+  // THYAO: Yahoo'da son çubuk 24.12 (perşembe), anlık fiyat 25.12 (cuma) kapanışı; derleme cumartesi
+  const keys = ['2026-12-22', '2026-12-23', '2026-12-24'];
+  const closes = [333.5, 339, 340.25];
+  const res = () => {
+    const r = yahoo({ symbol: 'THYAO.IS', keys, closes });
+    r.meta.regularMarketTime = Date.parse('2026-12-25T15:10:00Z') / 1000;
+    return r;
+  };
+  const sat = Date.parse('2026-12-26T09:00:00Z');
+  const unknown = processDaily(res(), null, null, null, sat);
+  assert.deepEqual(unknown.k, keys);
+  assert.deepEqual(unknown.needPx, [['2026-12-24', '2026-12-25']]);
+  const d = processDaily(res(), null, null, { '2026-12-24': 340.25, '2026-12-25': 337.25 }, sat);
+  assert.deepEqual(d.k, [...keys, '2026-12-25']);
+  close(d.c[3], 337.25);
+  assert.deepEqual(d.needPx, []);
+  assert.ok(d.fixes.some((f) => f.type === 'missing' && f.k === '2026-12-25'));
+  // Aynı gün (cuma, kapanış kesinleşmeden) beklenir
+  const fri = processDaily(res(), null, null, null, Date.parse('2026-12-25T12:00:00Z'));
+  assert.deepEqual(fri.needPx, []);
+  assert.deepEqual(fri.k, keys);
+  // İş Yatırım'da da yoksa boş kalır, tekrar istenmez
+  const h = processDaily(res(), null, null, { '2026-12-24': 340.25, '2026-12-25': 0 }, sat);
+  assert.deepEqual(h.k, keys);
+  assert.deepEqual(h.needPx, []);
+});
+
 test('BIST dışı: gerçek sert düşüş (ör. bilanço sonrası %52) düzeltilmez', () => {
   const d = processDaily(yahoo({
     symbol: 'AAPL', tz: 'America/New_York', currency: 'USD',
